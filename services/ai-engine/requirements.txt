@@ -1,0 +1,12 @@
+fastapi==0.168.0
+uvicorn==0.56.0
+faster-whisper==1.2.1
+av==16.1.0
+numpy==2.2.6
+nvidia-cublas-cu12==12.9.2.10
+httpx==0.28.1
+pytest==9.2.0
+ruff==0.17.7
+pyinstaller==6.22.3
+psutil==7.2.2
+pip-audit==2.10.1

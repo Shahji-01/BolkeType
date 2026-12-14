@@ -1,0 +1,5 @@
+[
+  {"id":"english-01","audio":"english-01.wav","language":"en","reference":"Replace with a manually verified transcript of your recording.","technical_terms":["React"],"duration":10},
+  {"id":"hindi-01","audio":"hindi-01.wav","language":"hi","reference":"अपनी रिकॉर्डिंग का सत्यापित प्रतिलेख यहाँ लिखें।","technical_terms":[],"duration":10},
+  {"id":"hinglish-01","audio":"hinglish-01.wav","language":"auto","reference":"अपनी Hinglish recording का verified transcript यहाँ लिखें।","technical_terms":["useEffect"],"duration":10}
+]

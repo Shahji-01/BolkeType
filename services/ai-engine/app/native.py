@@ -1,0 +1,106 @@
+"""Fixed Windows APIs only. Dictated text is never a command."""
+import ctypes
+import sys
+import time
+from ctypes import wintypes
+
+
+def clipboard_sequence() -> int:
+    return int(ctypes.windll.user32.GetClipboardSequenceNumber()) if sys.platform == 'win32' else 0
+
+
+def foreground() -> dict[str, int | bool]:
+    if sys.platform != 'win32':
+        return {'handle': 0, 'pid': 0}
+    user = ctypes.windll.user32
+    user.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = user.GetForegroundWindow()
+    pid = wintypes.DWORD()
+    user.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    window_class = ctypes.create_unicode_buffer(256)
+    user.GetClassNameW(wintypes.HWND(hwnd), window_class, len(window_class))
+    terminal = window_class.value in {'ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'mintty', 'VirtualConsoleClass'}
+    return {'handle': int(hwnd or 0), 'pid': pid.value, 'terminal': terminal}
+
+
+def paste(handle: int, expected_pid: int, sequence: int | None = None, text: str | None = None) -> dict[str, bool]:
+    if sys.platform != 'win32' or not handle:
+        return {'inserted': False}
+    user = ctypes.windll.user32
+    hwnd = wintypes.HWND(handle)
+    pid = wintypes.DWORD()
+    if not user.IsWindow(hwnd):
+        return {'inserted': False}
+    user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value != expected_pid:
+        return {'inserted': False}
+    if user.IsIconic(hwnd):
+        user.ShowWindow(hwnd, 9)
+    user.SetForegroundWindow(hwnd)
+    time.sleep(0.15)
+    if foreground()['handle'] != handle:
+        return {'inserted': False}
+    # Wait for the user to release shortcut modifiers; do not release their keys.
+    for _ in range(40):
+        if not any(user.GetAsyncKeyState(key) & 0x8000 for key in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
+            break
+        time.sleep(0.025)
+    else:
+        return {'inserted': False}
+    if foreground()['handle'] != handle:
+        return {'inserted': False}
+
+    class Key(ctypes.Structure):
+        _fields_ = [('vk', wintypes.WORD), ('scan', wintypes.WORD), ('flags', wintypes.DWORD),
+                    ('time', wintypes.DWORD), ('extra', ctypes.c_size_t)]
+
+    class Mouse(ctypes.Structure):
+        _fields_ = [('dx', wintypes.LONG), ('dy', wintypes.LONG), ('data', wintypes.DWORD),
+                    ('flags', wintypes.DWORD), ('time', wintypes.DWORD), ('extra', ctypes.c_size_t)]
+
+    class Union(ctypes.Union):
+        _fields_ = [('ki', Key), ('mi', Mouse)]
+
+    class Input(ctypes.Structure):
+        _fields_ = [('type', wintypes.DWORD), ('u', Union)]
+
+    if text is not None:
+        # KEYEVENTF_UNICODE uses UTF-16 code units, including surrogate pairs.
+        if not text or len(text) > 2000 or any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+            return {'inserted': False}
+        units = memoryview(text.encode('utf-16-le')).cast('H')
+        events = (Input * (2 * len(units)))(*[Input(1, Union(ki=Key(0, unit, flags, 0, 0)))
+                                              for unit in units for flags in (4, 6)])
+    else:
+        events = (Input * 4)(*[Input(1, Union(ki=Key(vk, 0, flags, 0, 0)))
+                              for vk, flags in ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2))])
+    if sequence is not None and clipboard_sequence() != sequence:
+        return {'inserted': False}
+    if foreground()['handle'] != handle:
+        return {'inserted': False}
+    count = user.SendInput(len(events), events, ctypes.sizeof(Input))
+    return {'inserted': count == len(events)}
+
+def shortcut_released(keys: list[int]) -> bool:
+    """Wait briefly for a registered push-to-talk chord to break.
+
+    Check only the requested chord during a held recording. The caller renews
+    this short wait while the same recording is active. No key events are stored.
+    """
+    modifiers = {0x10, 0x11, 0x12}
+    if (not isinstance(keys, list) or not 2 <= len(keys) <= 4
+            or any(type(k) is not int for k in keys)
+            or not set(keys[:-1]).issubset(modifiers)
+            or len(set(keys)) != len(keys)
+            or keys[-1] not in {32, *range(48, 58), *range(65, 91), *range(112, 136)}):
+        raise ValueError('Invalid push-to-talk shortcut.')
+    if sys.platform != 'win32':
+        raise ValueError('Push-to-talk requires Windows.')
+    pressed = ctypes.windll.user32.GetAsyncKeyState
+    deadline = time.monotonic() + 0.32
+    while True:
+        if not all(pressed(key) & 0x8000 for key in keys):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.012)

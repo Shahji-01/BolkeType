@@ -1,0 +1,345 @@
+html.byte-window,
+html.byte-window body,
+html.byte-window #root {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  user-select: none;
+}
+html.byte-window .byte-control,
+html.byte-window .byte-control:hover,
+html.byte-window .byte-control:active {
+  cursor: grab;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  display: block;
+  outline: none;
+  transform: none;
+}
+html.byte-window .byte-control:active {
+  cursor: grabbing;
+}
+.byte-art {
+  position: relative;
+  pointer-events: none;
+  aspect-ratio: 1;
+  width: 100%;
+  isolation: isolate;
+}
+.byte-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 2px #150b054d);
+}
+.byte-art svg {
+  position: absolute;
+  width: 50%;
+  height: 42%;
+  top: 20.4%;
+  left: 32.6%;
+  transform: rotate(-4.6deg) skewX(1deg);
+  fill: #83ffcd;
+  filter: drop-shadow(0 0 2px #2dffaf90) drop-shadow(0 0 6px #27ebbf44);
+}
+.byte-art.sleeping svg {
+  opacity: 0.62;
+}
+.byte-art i {
+  position: absolute;
+  left: 43.2%;
+  top: 72.9%;
+  width: 16.5%;
+  height: 9%;
+  border-radius: 18%;
+  transform: rotate(-5deg);
+  opacity: 0;
+  background: radial-gradient(#fffaa0, #ffb42d 42%, #ff7000);
+  box-shadow: 0 0 8px 2px #ff7800;
+  transition: opacity 0.14s;
+}
+.byte-art.listening i {
+  opacity: 1;
+}
+.byte-art.idle .eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: byte-blink 5.3s infinite;
+}
+.byte-art .think-dot {
+  animation: byte-dot 0.9s infinite;
+}
+.byte-art .snooze {
+  animation: byte-drift 2.6s ease-in-out infinite;
+}
+.byte-art .byte-bar {
+  transition:
+    height 0.11s,
+    y 0.11s;
+}
+.byte-art.done {
+  animation: byte-hop 0.38s ease-out;
+}
+.byte-art.retry {
+  animation: byte-shake 0.36s ease-in-out;
+}
+@keyframes byte-blink {
+  0%,
+  53%,
+  56%,
+  92%,
+  95%,
+  100% {
+    transform: scaleY(1);
+  }
+  54.5%,
+  93.5% {
+    transform: scaleY(0.17);
+  }
+}
+@keyframes byte-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes byte-drift {
+  50% {
+    transform: translateY(-1px);
+    opacity: 0.44;
+  }
+}
+@keyframes byte-hop {
+  44% {
+    transform: translateY(-2%) rotate(-2deg);
+  }
+}
+@keyframes byte-shake {
+  25% {
+    transform: rotate(-2deg);
+  }
+  75% {
+    transform: rotate(2deg);
+  }
+}
+.byte-settings {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-block: 1px solid var(--line);
+  padding: 16px 0;
+  font-size: 13px;
+}
+.byte-preview {
+  width: 24%;
+  flex-shrink: 0;
+}
+.byte-settings small {
+  margin: 5px 0 10px;
+}
+.byte-settings select {
+  width: auto;
+}
+.byte-settings .button,
+.byte-settings select {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 6px 9px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .byte-art,
+  .byte-art * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.byte-control {
+  position: relative;
+  perspective: 420px;
+}
+.byte-rig {
+  display: block;
+  position: absolute;
+  inset: 5%;
+  transform-style: preserve-3d;
+  transform: rotateZ(var(--roll, 0deg)) rotateX(var(--pitch, 0deg)) rotateY(var(--yaw, 0deg));
+  pointer-events: none;
+}
+.byte-shadow {
+  position: absolute;
+  left: 13%;
+  right: 13%;
+  bottom: 1%;
+  height: 10%;
+  background: radial-gradient(ellipse, #140c0880, transparent 70%);
+  transition:
+    opacity 0.23s,
+    transform 0.23s;
+  pointer-events: none;
+}
+.byte-control[data-carried='true'] .byte-shadow {
+  opacity: 0.36;
+  transform: scale(0.74);
+}
+.byte-rig .byte-art {
+  transform-style: preserve-3d;
+  isolation: auto;
+  transition: translate 0.19s ease-out;
+}
+.byte-control[data-carried='true'] .byte-art {
+  translate: 0 -3%;
+}
+.byte-rig .byte-art svg {
+  transform: translateZ(2px) rotate(-4.6deg) skewX(1deg);
+}
+.byte-rig .byte-art.idle .byte-gaze {
+  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
+}
+.byte-rig .byte-glass {
+  position: absolute;
+  left: 33.5%;
+  top: 20.8%;
+  width: 50.5%;
+  height: 43%;
+  transform: translateZ(3px) rotate(-4.6deg);
+  border-radius: 19% 17% 15% 13%;
+  background:
+    radial-gradient(ellipse 53% 26% at var(--shine-x, 42%) var(--shine-y, 13%), #def3ff26, transparent),
+    repeating-linear-gradient(0deg, #080e170c 0px 1px, transparent 1px 3px);
+  pointer-events: none;
+}
+.byte-art[data-reaction='heart'] svg {
+  filter: drop-shadow(0 0 3px #ff548e8f);
+}
+.byte-art[data-reaction='heart'] .eyes {
+  animation: byte-pulse 0.68s ease-in-out;
+}
+.byte-art[data-reaction='carried'] .eyes,
+.byte-art[data-reaction='wink'] .eyes {
+  animation: none;
+}
+.byte-art[data-reaction='landed'] {
+  animation: byte-land 0.58s both;
+}
+.byte-art[data-reaction='wink'] {
+  animation: byte-nod 0.5s ease-in-out;
+}
+.byte-rig .byte-art[data-reaction='curious'] .eyes {
+  animation:
+    byte-notice 0.26s ease-out,
+    byte-blink 4.9s 0.3s infinite;
+}
+.byte-rig .byte-art.sleeping svg {
+  animation: byte-doze 4.4s ease-in-out infinite;
+}
+.byte-art[data-reaction='rest'].idle .byte-gaze {
+  animation: byte-peek 15s ease-in-out infinite;
+}
+@keyframes byte-peek {
+  0%,
+  32%,
+  42%,
+  79%,
+  87%,
+  100% {
+    translate: 0 0;
+  }
+  33%,
+  40% {
+    translate: -1.6px -0.6px;
+  }
+  80%,
+  85% {
+    translate: 1.8px 0.2px;
+  }
+}
+@keyframes byte-doze {
+  50% {
+    opacity: 0.38;
+    translate: 0 1%;
+  }
+}
+@keyframes byte-notice {
+  from {
+    transform: scaleY(0.2);
+  }
+  65% {
+    transform: scaleY(1.09);
+  }
+}
+@keyframes byte-pulse {
+  20%,
+  60% {
+    transform: scale(1.11);
+  }
+  40%,
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes byte-nod {
+  45% {
+    transform: rotate(-4deg) rotateX(-6deg);
+  }
+}
+@keyframes byte-land {
+  0% {
+    transform: translateY(-1%);
+  }
+  20% {
+    transform: translateY(2%) rotate(2deg);
+  }
+  45% {
+    transform: translateY(-2.1%) rotate(-1.8deg);
+  }
+  68% {
+    transform: translateY(0.7%) rotate(0.9deg);
+  }
+  86% {
+    transform: translateY(-0.35%) rotate(-0.3deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .byte-control .byte-shadow,
+  .byte-control .byte-rig,
+  .byte-control[data-carried='true'] .byte-art {
+    transform: none;
+    translate: none;
+    transition: none;
+  }
+}
+.byte-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 1%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: #15171cf5;
+  border: 1px solid #ffffff42;
+  font:
+    600 clamp(10px, 9vw, 13px)/1.4 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  padding: 1px 7px;
+  border-radius: 12px;
+  box-shadow: 0 1px 4px #0004;
+}
+.byte-badge.listening {
+  color: #73ffd5;
+}
+.byte-badge.retry {
+  color: #ffbe8b;
+}

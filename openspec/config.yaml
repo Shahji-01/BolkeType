@@ -1,0 +1,41 @@
+schema: spec-driven
+context: |
+  GupShup Likho is a personal Windows dictation application for a 4 GB GPU and 16 GB RAM.
+  Default to local processing, no accounts, no telemetry and no implicit cloud calls.
+  Keep English, Hindi, Hinglish and technical identifiers in scope.
+  See openspec/changes/build-gupshup-likho/specs for the acceptance criteria.
+rules:
+  tasks:
+    - Separate automated verification, live provider tests and human speech benchmarks.
+    - Record measured results and outstanding hardware checks in PROJECT_STATUS.md.
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

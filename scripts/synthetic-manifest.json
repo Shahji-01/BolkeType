@@ -1,0 +1,9 @@
+[
+  {
+    "id": "windows-synthetic-smoke",
+    "audio": "../.local/fixture.wav",
+    "language": "en",
+    "reference": "Hello. This is a local dictation test. Implement refresh token rotation in the Express authentication middleware.",
+    "technical_terms": ["Express", "refresh token rotation"]
+  }
+]

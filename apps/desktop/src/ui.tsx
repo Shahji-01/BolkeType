@@ -1,0 +1,2302 @@
+import { ShortcutField } from './ShortcutField';
+import { ByteSettings } from './Byte';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Clock3, Globe2, Settings as Settings2, TextCursorInput } from 'lucide-react';
+import * as Switch from '@radix-ui/react-switch';
+import {
+  AudioLines,
+  Mic,
+  Square,
+  X,
+  Home,
+  History,
+  BookOpen,
+  Sparkles,
+  SlidersHorizontal,
+  Plug,
+  ShieldCheck,
+  ArrowUpRight,
+  Copy,
+  Trash2,
+  Download,
+  RefreshCw,
+  Search,
+  Activity,
+  ChevronRight,
+  Headphones,
+  Sun,
+  Moon,
+  CircleHelp,
+  Pencil,
+  ClipboardPaste,
+  Plus,
+  Volume2,
+} from 'lucide-react';
+import {
+  modes,
+  speechProviders,
+  enhancementProviders,
+  providerIds,
+  type Dictation,
+  type Health,
+  type InitData,
+  type Mode,
+  type ProviderId,
+  type Settings,
+  type Snapshot,
+  type Word,
+} from '../../../packages/shared/contracts';
+import { playCue } from './sounds';
+import { Recorder } from './audio';
+
+const api = <T,>(action: string, data: unknown = {}) => window.gupshup.request<T>(action, data);
+const titles: Record<Mode, string> = {
+  verbatim: 'Verbatim',
+  clean: 'Clean',
+  smart: 'Smart',
+  developer: 'Developer',
+};
+const descriptions: Record<Mode, string> = {
+  verbatim: 'Your words, just as you said them.',
+  clean: 'Less filler. Clearer sentences.',
+  smart: 'Remove fillers and break long thoughts into paragraphs.',
+  developer: 'Keep the technical details intact.',
+};
+const stateLabels: Record<string, string> = {
+  IDLE: 'Ready when you are',
+  INITIALIZING: 'Opening microphone…',
+  RECORDING: 'Listening to you',
+  STOPPING: 'Finishing recording…',
+  TRANSCRIBING: 'Turning speech into text…',
+  ENHANCING: 'Refining your words…',
+  INSERTING: 'Sending to your app…',
+  COMPLETED: 'Transcript',
+  FAILED: 'Dictation failed',
+  CANCELLED: 'Recording discarded',
+  RETRYING: 'Trying again…',
+};
+const formatTime = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const shortcutLabel = (shortcut: string) =>
+  shortcut.replace(/CommandOrControl|Control/g, 'Ctrl').replaceAll('+', ' + ');
+const inactive = (s: Snapshot) => ['IDLE', 'COMPLETED', 'CANCELLED', 'FAILED'].includes(s.state);
+function Button({
+  children,
+  onClick,
+  primary = false,
+  disabled = false,
+  title,
+  className = '',
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={`${primary ? 'button primary' : 'button'} ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+function Toggle({
+  label,
+  detail,
+  checked,
+  onChange,
+}: {
+  label: string;
+  detail?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="toggle-row">
+      <span>
+        <strong>{label}</strong>
+        {detail && <small>{detail}</small>}
+      </span>
+      <Switch.Root className="switch" checked={checked} onCheckedChange={onChange} aria-label={label}>
+        <Switch.Thumb className="switch-thumb" />
+      </Switch.Root>
+    </label>
+  );
+}
+function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+function Brand() {
+  return (
+    <div className="brand">
+      <img src="./mark.png" alt="" />
+      GupShup Likho
+    </div>
+  );
+}
+function Keys({ value }: { value: string }) {
+  return (
+    <span className="keys">
+      {shortcutLabel(value)
+        .split(' + ')
+        .map((k, i) => (
+          <kbd key={i}>{k}</kbd>
+        ))}
+    </span>
+  );
+}
+const labels: Record<string, string> = {
+  en: 'English',
+  hi: 'Hindi',
+  openai: 'OpenAI',
+  xai: 'xAI',
+  deepseek: 'DeepSeek',
+  cpu: 'CPU',
+  local: 'Local Whisper',
+  all: 'All modes',
+  auto: 'Auto-detect',
+  preview: 'Preview transcript',
+  copy: 'Copy to clipboard',
+};
+const display = (v: string) => labels[v] || v.charAt(0).toUpperCase() + v.slice(1);
+function Select({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: string;
+  options: readonly string[];
+  onChange: (value: string) => void;
+  label?: string;
+}) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((v) => (
+        <option key={v} value={v}>
+          {v === 'auto' && options.includes('copy')
+            ? 'Insert automatically'
+            : v === 'auto' && options.includes('cpu')
+              ? 'Automatic (GPU or CPU)'
+              : display(v)}
+        </option>
+      ))}
+    </select>
+  );
+}
+function Empty({ children, icon = <AudioLines size={28} /> }: { children: ReactNode; icon?: ReactNode }) {
+  return (
+    <div className="empty">
+      {icon}
+      <p>{children}</p>
+    </div>
+  );
+}
+
+function HoldButton({
+  snapshot,
+  shortcut,
+  onError,
+}: {
+  snapshot: Snapshot;
+  shortcut: string;
+  onError: (message: string) => void;
+}) {
+  const input = useRef<string>('');
+  const holding = snapshot.hold === 'button';
+  const start = (id: string) => {
+    if (input.current || !inactive(snapshot)) return;
+    input.current = id;
+    void api('record.press').catch((error) => {
+      input.current = '';
+      onError(error.message);
+    });
+  };
+  const release = useCallback(
+    (id?: string) => {
+      if (!input.current || (id && input.current !== id)) return;
+      input.current = '';
+      void api('record.release').catch((error) => onError(error.message));
+    },
+    [onError],
+  );
+  useEffect(() => {
+    const end = () => release();
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('blur', end);
+      end();
+    };
+  }, [release]);
+  return (
+    <button
+      className="hold-button"
+      aria-label="Hold to talk"
+      aria-pressed={holding}
+      title={
+        shortcut
+          ? 'Hold ' + shortcutLabel(shortcut) + ' or press and hold this button'
+          : 'Press and hold to record'
+      }
+      disabled={!inactive(snapshot) && !holding}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start('pointer' + e.pointerId);
+      }}
+      onPointerUp={(e) => release('pointer' + e.pointerId)}
+      onPointerCancel={(e) => release('pointer' + e.pointerId)}
+      onLostPointerCapture={(e) => release('pointer' + e.pointerId)}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat) start(e.key);
+        }
+      }}
+      onKeyUp={(e) => release(e.key)}
+      onBlur={() => release()}
+    >
+      <AudioLines size={16} />
+      {holding ? 'Release to finish' : 'Hold to talk'}
+      {shortcut && !holding && <Keys value={shortcut} />}
+    </button>
+  );
+}
+function ShortcutMode({
+  value,
+  change,
+}: {
+  value: Settings['shortcutMode'];
+  change: (v: Settings['shortcutMode']) => void;
+}) {
+  return (
+    <Field
+      label="Main shortcut behavior"
+      hint={
+        value === 'hold'
+          ? 'Hold the keys while speaking. Release any key to transcribe. Pauses won’t stop recording.'
+          : 'Press once to record and again to transcribe.'
+      }
+    >
+      <select
+        aria-label="Main shortcut behavior"
+        value={value}
+        onChange={(e) => change(e.target.value as Settings['shortcutMode'])}
+      >
+        <option value="hold">Hold to talk</option>
+        <option value="toggle">Press to start and stop</option>
+      </select>
+    </Field>
+  );
+}
+export function App() {
+  const floating = window.location.hash === '#overlay';
+  const [data, setData] = useState<InitData>();
+  const [bootError, setBootError] = useState('');
+  const [page, setPage] = useState('Home');
+  const [section, setSection] = useState('General');
+  const [dark, setDark] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const workspace = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    workspace.current?.scrollTo(0, 0);
+  }, [page, section, data?.settings.onboarded]);
+  const [notice, setNotice] = useState('');
+  const [edited, setEdited] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [snapshot, setSnapshot] = useState<Snapshot>({
+    state: 'IDLE',
+    text: '',
+    original: '',
+    warning: '',
+    error: '',
+    duration: 0,
+    canRetry: false,
+  });
+  const [duration, setDuration] = useState(0);
+  const [level, setLevel] = useState(0);
+  const recorder = useRef(new Recorder());
+  const recordSession = useRef(0);
+  const refresh = useCallback(async () => {
+    const result = await api<InitData>('init');
+    setData(result);
+    setSnapshot(result.snapshot);
+    setOffline(false);
+    setBootError('');
+  }, []);
+  const run = useCallback(async (work: () => Promise<unknown>, success = '') => {
+    setBusy(true);
+    try {
+      await work();
+      if (success) setNotice(success);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!window.gupshup) {
+      setBootError(
+        'Open GupShup Likho with Electron using npm run dev. This page needs the secure desktop bridge.',
+      );
+      return;
+    }
+    if (!floating) void refresh().catch((e) => setBootError(e.message));
+    const unsubscribe = window.gupshup.subscribe((event) => {
+      if (event.type === 'state') {
+        if (event.snapshot.state === 'INITIALIZING') {
+          setDuration(0);
+          setLevel(0);
+        }
+        setSnapshot(event.snapshot);
+        setEdited(undefined);
+        if (
+          event.snapshot.state === 'INITIALIZING' ||
+          event.snapshot.state === 'FAILED' ||
+          event.snapshot.state === 'COMPLETED'
+        ) {
+          workspace.current?.scrollTo(0, 0);
+          setNotice('');
+        }
+        if (!floating && event.snapshot.state === 'COMPLETED') void refresh().catch(() => undefined);
+      }
+      if (event.type === 'navigate' && !floating) setPage(event.page);
+      if (event.type === 'level') {
+        setLevel(event.level);
+        setDuration(event.duration);
+      }
+      if (floating) return;
+      if (event.type === 'sound') void playCue(event.state);
+      if (event.type === 'record:start') {
+        recordSession.current = event.session;
+        setDuration(0);
+        setLevel(0);
+        void recorder.current
+          .start(
+            event.settings,
+            (nextLevel, seconds) => {
+              setLevel(nextLevel);
+              setDuration(seconds);
+              void api('record.level', { session: event.session, level: nextLevel, duration: seconds });
+            },
+            () => {
+              void api('record.toggle');
+            },
+          )
+          .then((started) => {
+            if (started) return api('record.started', { session: event.session });
+          })
+          .catch((error) => {
+            void api('record.error', { message: `Microphone: ${error.message}`, session: event.session });
+          });
+      }
+      if (event.type === 'record:stop') {
+        const session = recordSession.current;
+        void recorder.current
+          .stop()
+          .then((audio) => api('dictation.process', { ...audio, session }))
+          .catch((error) => {
+            void api('record.error', { message: error.message, session });
+          });
+      }
+      if (event.type === 'record:cancel') void recorder.current.cancel();
+    });
+    return () => {
+      unsubscribe();
+      if (!floating) void recorder.current.cancel();
+    };
+  }, [floating, refresh]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    if (!data) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      document.documentElement.dataset.theme =
+        data.settings.theme === 'system' ? (media.matches ? 'dark' : 'light') : data.settings.theme;
+      setDark(document.documentElement.dataset.theme === 'dark');
+    };
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [data?.settings.theme]);
+  useEffect(() => {
+    if (!data || floating) return;
+    const timer = setInterval(() => {
+      void api<Health>('health')
+        .then((health) => {
+          setOffline(!health.ok);
+          setData((old) => (old ? { ...old, health } : old));
+        })
+        .catch(() => setOffline(true));
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [Boolean(data), floating]);
+  const save = async (settings: Settings) => {
+    const saved = await api<Settings>('settings.save', settings);
+    setData((old) => (old ? { ...old, settings: saved } : old));
+    if (data?.shortcutError) await refresh();
+  };
+  if (floating)
+    return (
+      <div className="floating">
+        <div className="floating-top">
+          <AudioLines />
+          <strong>{stateLabels[snapshot.state]}</strong>
+          <button aria-label="Open main window" onClick={() => void api('window.open')}>
+            <ArrowUpRight size={17} />
+          </button>
+          {inactive(snapshot) && (
+            <button
+              aria-label="Dismiss"
+              title="Close and discard"
+              onClick={() => void run(() => api('overlay.dismiss'))}
+            >
+              <X size={17} />
+            </button>
+          )}
+        </div>
+        {snapshot.state === 'RECORDING' ? (
+          <div className="meter-row">
+            <span>{formatTime(duration)}</span>
+            <div className="voice-bars">
+              {Array.from({ length: 23 }, (_, i) => (
+                <i key={i} style={{ height: 4 + level * (10 + (i % 4) * 5) }} />
+              ))}
+            </div>
+            <small>{snapshot.hold ? 'Release to finish' : 'Esc to cancel'}</small>
+          </div>
+        ) : (
+          <p title={snapshot.error || snapshot.warning || snapshot.text}>
+            {notice || snapshot.error || snapshot.warning || snapshot.text || 'GupShup Likho'}
+          </p>
+        )}
+        <div className="row">
+          {snapshot.state === 'RECORDING' && (
+            <Button onClick={() => void run(() => api('record.toggle'))}>
+              <Square size={13} />
+              Stop
+            </Button>
+          )}
+          {!inactive(snapshot) && (
+            <Button onClick={() => void run(() => api('record.cancel'))}>Cancel</Button>
+          )}
+          {snapshot.canRetry && <Button onClick={() => void run(() => api('record.retry'))}>Retry</Button>}
+          {snapshot.state === 'FAILED' && (
+            <Button onClick={() => void run(() => api('overlay.dismiss'))}>Close</Button>
+          )}
+          {snapshot.text && (
+            <Button onClick={() => void run(() => api('clipboard.copy', { text: snapshot.text }), 'Copied')}>
+              <Copy size={13} />
+              Copy
+            </Button>
+          )}
+          {snapshot.state === 'COMPLETED' && (
+            <Button
+              onClick={() =>
+                void run(async () =>
+                  setNotice((await api<string>('text.insert', { text: snapshot.text })) || 'Paste sent'),
+                )
+              }
+            >
+              Insert
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  if (!data)
+    return (
+      <div className="boot">
+        <div className="brand-mark">
+          <AudioLines />
+        </div>
+        <h1>GupShup Likho</h1>
+        <p>{bootError || 'Starting your private writing space…'}</p>
+        {bootError && (
+          <Button
+            onClick={() =>
+              void run(async () => {
+                await api('service.restart');
+                await refresh();
+              })
+            }
+          >
+            <RefreshCw size={16} />
+            Restart local engine
+          </Button>
+        )}
+      </div>
+    );
+  const s = data.settings;
+  const holdKey =
+    s.shortcutMode === 'hold' && !data.shortcutError?.includes(s.shortcut) ? s.shortcut : s.pushShortcut;
+  const navigation = [
+    { label: 'Home', icon: Home },
+    { label: 'History', icon: History },
+    { label: 'Vocabulary', icon: BookOpen },
+    { label: 'AI Modes', icon: SlidersHorizontal },
+    { label: 'Providers', icon: Plug },
+    { label: 'Settings', icon: Settings2 },
+    { label: 'Diagnostics', icon: Activity },
+  ];
+  const today = data.history.filter((d) => new Date(d.created).toDateString() === new Date().toDateString());
+  const missing = s.speechProvider === 'local' && !data.health.model.available.includes(s.localModel);
+  const download = data.health.model.download;
+  const loading = download.state === 'downloading';
+  const recording = snapshot.state === 'RECORDING';
+  const engine =
+    s.speechProvider === 'local' ? 'Whisper ' + display(s.localModel) : display(s.speechProvider);
+  const modeLanguage = s.modeConfigs[s.mode].language;
+  const language = modeLanguage === 'auto' ? s.language : modeLanguage;
+  const go = (next: string, section = 'General') => {
+    setSection(section);
+    setPage(next);
+  };
+  const toggleRecord = () => void run(() => api('record.toggle'));
+  const toast = (notice || busy) && (
+    <div className="toast" role="status">
+      {busy && <RefreshCw size={15} className="spin" />}
+      {notice || 'Working…'}
+      <button aria-label="Dismiss notification" onClick={() => setNotice('')}>
+        <X size={15} />
+      </button>
+    </div>
+  );
+  const result = (snapshot.error || snapshot.warning || snapshot.text || !inactive(snapshot)) && (
+    <section className="result panel" aria-live="polite">
+      <div className="section-heading">
+        <h2>{stateLabels[snapshot.state]}</h2>
+        {snapshot.state === 'RECORDING' && (
+          <span>
+            {formatTime(duration)} · input {Math.round(level * 100)}%
+          </span>
+        )}
+        <div className="row">
+          {recording && (page !== 'Home' || !s.onboarded) && (
+            <Button primary onClick={toggleRecord}>
+              Finish dictation
+            </Button>
+          )}
+          {!inactive(snapshot) && (
+            <Button onClick={() => void run(() => api('record.cancel'))}>
+              <X size={14} />
+              Cancel
+            </Button>
+          )}
+          {snapshot.canRetry && (
+            <Button onClick={() => void run(() => api('record.retry'))}>
+              <RefreshCw size={14} />
+              Retry
+            </Button>
+          )}
+          {inactive(snapshot) && (
+            <button
+              title="Dismiss result and discard retry audio"
+              onClick={() => void run(() => api('record.discard'))}
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+      </div>
+      {snapshot.error && <p className="error">{snapshot.error}</p>}
+      {snapshot.warning && <p className="warning">{snapshot.warning}</p>}
+      {inactive(snapshot) && snapshot.text && (
+        <>
+          <textarea
+            className="transcript"
+            aria-label="Current transcript"
+            value={edited ?? snapshot.text}
+            onChange={(e) => setEdited(e.target.value)}
+          />
+          <div className="row">
+            <Button
+              onClick={() =>
+                void run(
+                  () => api('clipboard.copy', { text: edited ?? snapshot.text }),
+                  'Copied to clipboard',
+                )
+              }
+            >
+              <Copy size={15} />
+              Copy text
+            </Button>
+            <Button
+              onClick={() =>
+                void run(async () => {
+                  const message = await api<string>('text.insert', { text: edited ?? snapshot.text });
+                  setNotice(message || 'Paste sent to the captured application.');
+                })
+              }
+            >
+              <ClipboardPaste size={15} />
+              Insert into captured app
+            </Button>
+          </div>
+          {edited !== undefined && (
+            <small>
+              Preview edits apply to Copy and Insert here. History and the paste shortcut keep the saved
+              result.
+            </small>
+          )}
+          {snapshot.original !== (edited ?? snapshot.text) && (
+            <details>
+              <summary>Original transcript</summary>
+              <p>{snapshot.original}</p>
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  );
+  if (!s.onboarded)
+    return (
+      <div className="setup-shell">
+        <Onboarding
+          settings={s}
+          health={data.health}
+          save={save}
+          run={run}
+          snapshot={snapshot}
+          result={
+            <>
+              {data.shortcutError && (
+                <p className="warning">
+                  {shortcutLabel(data.shortcutError)}. Use the recorder button or change shortcuts in Settings
+                  after setup.
+                </p>
+              )}
+              {result}
+            </>
+          }
+        />
+        {toast}
+      </div>
+    );
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Brand />
+        <nav aria-label="Main navigation">
+          {navigation.map(({ label, icon: Icon }, index) => (
+            <div key={label}>
+              {index === 0 && <div className="nav-caption">Workspace</div>}
+              {index === 3 && <div className="nav-caption">Preferences</div>}
+              <button
+                className={page === label ? 'nav-item selected' : 'nav-item'}
+                aria-current={page === label ? 'page' : undefined}
+                onClick={() => go(label)}
+              >
+                <Icon size={17.5} />
+                {label}
+                {label === 'History' && data.history.length > 0 && (
+                  <span className="count" aria-hidden="true">
+                    {data.history.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <button className="privacy-note" onClick={() => go('Settings', 'Privacy')}>
+            <ShieldCheck size={19} />
+            <span>
+              {s.localOnly ? 'Local-only mode' : 'Cloud enabled'}
+              <small>{s.localOnly ? 'Cloud access blocked' : 'Review permissions'}</small>
+            </span>
+            <ChevronRight size={14} />
+          </button>
+          <div className="utilities">
+            <button onClick={() => void run(() => save({ ...s, onboarded: false }))}>
+              <CircleHelp size={16} />
+              Setup guide
+            </button>
+            <button
+              title={dark ? 'Use light theme' : 'Use dark theme'}
+              onClick={() => void run(() => save({ ...s, theme: dark ? 'light' : 'dark' }))}
+            >
+              {dark ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+          </div>
+        </div>
+      </aside>
+      <div className="workspace" ref={workspace}>
+        <main className="content">
+          <header className="page-title">
+            <h1>{page === 'Home' ? 'Dictation' : page}</h1>
+            <button className="engine" onClick={() => go(missing ? 'Settings' : 'Diagnostics', 'Speech')}>
+              <span className={missing || offline ? 'dot pending' : 'dot'} />
+              {offline
+                ? 'Engine unavailable'
+                : missing
+                  ? loading
+                    ? 'Downloading model'
+                    : 'Model needed'
+                  : data.health.model.loading
+                    ? 'Loading model…'
+                    : engine +
+                      (s.speechProvider === 'local' && data.health.model.loaded === s.localModel
+                        ? ' · ' + data.health.model.device.toUpperCase()
+                        : '')}
+              <ChevronRight size={13} />
+            </button>
+          </header>
+          {data.shortcutError && (
+            <div className="warning row" role="alert">
+              <span>{shortcutLabel(data.shortcutError)}. Use the recorder button.</span>
+              <button onClick={() => go('Settings', 'Shortcuts')}>
+                Edit shortcuts <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+          {page !== 'Home' && result}
+          {page === 'Home' && (
+            <>
+              <section className="console">
+                <div className={'stage' + (recording ? ' listening' : '')}>
+                  <div
+                    className="wave"
+                    style={{ transform: recording ? 'scaleY(' + (0.66 + level * 0.8) + ')' : undefined }}
+                  />
+                  <div className="stage-content">
+                    <div className="eyebrow">
+                      <AudioLines size={17} />
+                      {recording ? 'Recording' : missing ? 'Local speech recognition' : engine}
+                    </div>
+                    <h2>
+                      {!inactive(snapshot)
+                        ? recording
+                          ? 'Listening…'
+                          : stateLabels[snapshot.state]
+                        : missing
+                          ? loading
+                            ? 'Downloading ' + display(download.model) + '…'
+                            : 'Set up ' + engine
+                          : 'Ready to dictate'}
+                    </h2>
+                    <div className="row">
+                      {missing && inactive(snapshot) ? (
+                        <>
+                          <Button
+                            className="record"
+                            disabled={loading || busy}
+                            onClick={() =>
+                              void run(
+                                () => api('model.download', { name: s.localModel }),
+                                'Model download started',
+                              )
+                            }
+                          >
+                            <Download size={17} />
+                            {loading ? 'Downloading…' : 'Download model'}
+                          </Button>
+                          <button className="choose" onClick={() => go('Settings', 'Speech')}>
+                            {loading
+                              ? download.files + ' of ' + (download.total || '…') + ' files'
+                              : 'Choose model'}{' '}
+                            <ChevronRight size={14} />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <Button
+                            className="record"
+                            disabled={!inactive(snapshot) && !recording}
+                            title={s.shortcutMode === 'toggle' ? shortcutLabel(s.shortcut) : undefined}
+                            onClick={toggleRecord}
+                          >
+                            {recording ? <Square size={14} fill="currentColor" /> : <Mic size={17} />}
+                            {recording ? 'Finish dictation' : 'Start dictating'}
+                          </Button>
+                          {snapshot.hold === 'shortcut' ? (
+                            <span className="shortcut">Release to finish · Esc to cancel</span>
+                          ) : (
+                            <HoldButton
+                              snapshot={snapshot}
+                              shortcut={data.shortcutError?.includes(holdKey) ? '' : holdKey}
+                              onError={setNotice}
+                            />
+                          )}
+                          {s.shortcutMode === 'toggle' &&
+                            !snapshot.hold &&
+                            !data.shortcutError?.includes(s.shortcut) && (
+                              <span className="toggle-hint">
+                                Start / stop <Keys value={s.shortcut} />
+                              </span>
+                            )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="console-controls">
+                  <label title={descriptions[s.mode]}>
+                    <SlidersHorizontal size={15} />
+                    <Select
+                      label="Dictation mode"
+                      value={s.mode}
+                      options={modes}
+                      onChange={(v) => void run(() => save({ ...s, mode: v as Mode }))}
+                    />
+                  </label>
+                  <label>
+                    <Globe2 size={15} />
+                    <Select
+                      label="Recognition language"
+                      value={language}
+                      options={['auto', 'en', 'hi']}
+                      onChange={(v) =>
+                        void run(() =>
+                          save({
+                            ...s,
+                            language: v as Settings['language'],
+                            modeConfigs: {
+                              ...s.modeConfigs,
+                              [s.mode]: { ...s.modeConfigs[s.mode], language: 'auto' },
+                            },
+                          }),
+                        )
+                      }
+                    />
+                  </label>
+                  <button onClick={() => go('Settings', 'General')}>
+                    <Mic size={15} />
+                    {s.microphone ? 'Selected microphone' : 'Default microphone'}
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              </section>
+              {missing && download.error && <p className="error">{download.error}</p>}
+              {result}
+              {s.historyEnabled && (
+                <>
+                  <div className="section-heading">
+                    <h2>Today</h2>
+                    <small>
+                      {new Date().toLocaleDateString(undefined, {
+                        weekday: 'long',
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </small>
+                  </div>
+                  <div className="stat-row">
+                    <Stat icon={<AudioLines />} label="Dictations" value={String(today.length)} />
+                    <Stat
+                      icon={<TextCursorInput />}
+                      label="Words written"
+                      value={today.reduce((n, d) => n + d.words, 0).toLocaleString()}
+                    />
+                    <Stat
+                      icon={<Clock3 />}
+                      label="Speaking time"
+                      value={formatTime(today.reduce((n, d) => n + d.duration, 0))}
+                    />
+                  </div>
+                </>
+              )}
+              <div className="section-heading">
+                <h2>Recent dictations</h2>
+                <button className="text-button" onClick={() => go('History')}>
+                  View history <ArrowUpRight size={14} />
+                </button>
+              </div>
+              <div className="panel recents">
+                {data.history.length ? (
+                  data.history.slice(0, 4).map((d) => (
+                    <div className="recent" key={d.id}>
+                      <div className="recent-icon">
+                        <AudioLines size={17} />
+                      </div>
+                      <div>
+                        <p>{d.final}</p>
+                        <small>
+                          {titles[d.mode]} · {d.words} words · {new Date(d.created).toLocaleString()}
+                        </small>
+                      </div>
+                      <button
+                        title="Copy dictation"
+                        onClick={() =>
+                          void run(() => api('clipboard.copy', { text: d.final }), 'Copied to clipboard')
+                        }
+                      >
+                        <Copy size={16} />
+                      </button>
+                    </div>
+                  ))
+                ) : (
+                  <Empty icon={<History size={21} />}>
+                    <strong>{s.historyEnabled ? 'No dictations yet' : 'History is off'}</strong>
+                    {s.historyEnabled
+                      ? 'Your saved transcripts will appear here.'
+                      : 'Enable history in Privacy to save transcripts.'}
+                  </Empty>
+                )}
+              </div>
+            </>
+          )}
+          {page === 'History' && <HistoryPage history={data.history} run={run} refresh={refresh} />}
+          {page === 'Vocabulary' && <VocabularyPage words={data.vocabulary} run={run} refresh={refresh} />}
+          {page === 'AI Modes' && <ModesPage settings={s} save={save} run={run} />}
+          {page === 'Providers' && <ProvidersPage data={data} save={save} run={run} refresh={refresh} />}
+          {page === 'Settings' && (
+            <SettingsPage
+              section={section}
+              setSection={setSection}
+              settings={s}
+              health={data.health}
+              save={save}
+              run={run}
+              refresh={refresh}
+            />
+          )}
+          {page === 'Diagnostics' && <Diagnostics data={data} run={run} refresh={refresh} />}
+        </main>
+      </div>
+      {toast}
+    </div>
+  );
+}
+type Run = (work: () => Promise<unknown>, success?: string) => Promise<void>;
+type Save = (settings: Settings) => Promise<void>;
+function Stat({
+  label,
+  value,
+  detail,
+  icon,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  icon?: ReactNode;
+}) {
+  return (
+    <div className="stat">
+      {icon && <span className="stat-icon">{icon}</span>}
+      <div>
+        <strong>{value}</strong>
+        <small>{label}</small>
+        {detail && <small>{detail}</small>}
+      </div>
+    </div>
+  );
+}
+
+function HistoryPage({
+  history,
+  run,
+  refresh,
+}: {
+  history: Dictation[];
+  run: Run;
+  refresh: () => Promise<void>;
+}) {
+  const [search, setSearch] = useState('');
+  const [mode, setMode] = useState('all');
+  const [date, setDate] = useState('');
+  const [editing, setEditing] = useState('');
+  const [text, setText] = useState('');
+  const [remove, setRemove] = useState('');
+  const filtered = history.filter(
+    (d) =>
+      d.final.toLocaleLowerCase().includes(search.toLocaleLowerCase()) &&
+      (mode === 'all' || mode === d.mode) &&
+      (!date || new Date(d.created).toLocaleDateString('sv-SE') === date),
+  );
+  return (
+    <>
+      <div className="toolbar">
+        <label className="search">
+          <Search size={16} />
+          <input
+            aria-label="Search dictations"
+            placeholder="Search transcripts…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <Select label="Filter mode" value={mode} options={['all', ...modes]} onChange={setMode} />
+        <input aria-label="Filter date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        {date && <Button onClick={() => setDate('')}>Clear date</Button>}
+      </div>
+      <div className="history-list">
+        {filtered.map((d) => (
+          <article className="panel history-entry" key={d.id}>
+            <div className="section-heading">
+              <span className="pill">{titles[d.mode]}</span>
+              <small>
+                {new Date(d.created).toLocaleString()} · {d.words} words
+              </small>
+            </div>
+            {editing === d.id ? (
+              <textarea aria-label="Edit transcript" value={text} onChange={(e) => setText(e.target.value)} />
+            ) : (
+              <p className="history-text">{d.final}</p>
+            )}
+            <details>
+              <summary>Original transcript & processing</summary>
+              <p>{d.original}</p>
+              <small>
+                {d.provider} → {d.enhancement} · {d.language} · {formatTime(d.duration)}
+              </small>
+            </details>
+            <div className="row actions">
+              <Button
+                onClick={() =>
+                  void run(() => api('clipboard.copy', { text: d.final }), 'Copied to clipboard')
+                }
+              >
+                <Copy size={14} />
+                Copy
+              </Button>
+              <Button
+                onClick={() =>
+                  void run(async () => {
+                    const message = await api<string>('text.insert', { text: d.final });
+                    if (message) throw new Error(message);
+                  })
+                }
+              >
+                <ClipboardPaste size={14} />
+                Reinsert
+              </Button>
+              {editing === d.id ? (
+                <>
+                  <Button
+                    primary
+                    onClick={() =>
+                      void run(async () => {
+                        await api('history.edit', { id: d.id, text });
+                        setEditing('');
+                        await refresh();
+                      })
+                    }
+                  >
+                    Save edit
+                  </Button>
+                  <Button onClick={() => setEditing('')}>Cancel</Button>
+                </>
+              ) : (
+                <Button
+                  onClick={() => {
+                    setEditing(d.id);
+                    setText(d.final);
+                  }}
+                >
+                  <Pencil size={14} />
+                  Edit
+                </Button>
+              )}
+              <Button onClick={() => setRemove(remove === d.id ? '' : d.id)}>
+                <Trash2 size={14} />
+                Delete
+              </Button>
+              {remove === d.id && (
+                <Button
+                  primary
+                  onClick={() =>
+                    void run(async () => {
+                      await api('history.delete', { id: d.id });
+                      setRemove('');
+                      await refresh();
+                    })
+                  }
+                >
+                  Confirm delete
+                </Button>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+      {!filtered.length && (
+        <Empty icon={<History size={28} />}>No dictations found. Your saved words will appear here.</Empty>
+      )}
+    </>
+  );
+}
+function VocabularyPage({ words, run, refresh }: { words: Word[]; run: Run; refresh: () => Promise<void> }) {
+  const blank = { term: '', preferred: '', category: 'technical', notes: '' };
+  const [word, setWord] = useState<Word>(blank);
+  const [search, setSearch] = useState('');
+  const [deleting, setDeleting] = useState<string>();
+  const filtered = words.filter((w) =>
+    (w.term + ' ' + w.preferred).toLowerCase().includes(search.toLowerCase()),
+  );
+  const file = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <div className="info-strip">
+        <BookOpen size={18} />
+        <p>
+          Teach the app your names and technical terms. Vocabulary guides Whisper; preferred spellings apply
+          outside Verbatim mode.
+        </p>
+      </div>
+      <div className="panel form-panel">
+        <div className="form-grid">
+          <Field label="Spoken or recognized term">
+            <input
+              value={word.term}
+              onChange={(e) => setWord({ ...word, term: e.target.value })}
+              placeholder="e.g. use effect"
+            />
+          </Field>
+          <Field label="Preferred spelling">
+            <input
+              value={word.preferred}
+              onChange={(e) => setWord({ ...word, preferred: e.target.value })}
+              placeholder="useEffect"
+            />
+          </Field>
+          <Field label="Category">
+            <Select
+              value={word.category}
+              options={['technical', 'name', 'acronym', 'general']}
+              onChange={(category) => setWord({ ...word, category })}
+            />
+          </Field>
+          <Field label="Notes">
+            <input value={word.notes} onChange={(e) => setWord({ ...word, notes: e.target.value })} />
+          </Field>
+        </div>
+        <Button
+          primary
+          disabled={!word.term.trim() || !word.preferred.trim()}
+          onClick={() =>
+            void run(async () => {
+              await api('vocabulary.save', word);
+              setWord(blank);
+              await refresh();
+            })
+          }
+        >
+          <Plus size={15} />
+          {word.id ? 'Update entry' : 'Add to vocabulary'}
+        </Button>
+        {word.id && <Button onClick={() => setWord(blank)}>Cancel edit</Button>}
+      </div>
+      <div className="toolbar">
+        <label className="search">
+          <Search size={16} />
+          <input
+            placeholder="Find a word…"
+            aria-label="Search vocabulary"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <Button onClick={() => void run(() => api('vocabulary.export'))}>
+          <Download size={15} />
+          Export
+        </Button>
+        <Button onClick={() => file.current?.click()}>Import JSON</Button>
+        <input
+          ref={file}
+          type="file"
+          accept=".json"
+          hidden
+          onChange={(e) => {
+            const selected = e.target.files?.[0];
+            if (selected)
+              void run(async () => {
+                if (selected.size > 2_000_000) throw new Error('Vocabulary file must be smaller than 2 MB.');
+                await api('vocabulary.import', { words: JSON.parse(await selected.text()) });
+                await refresh();
+              });
+            e.target.value = '';
+          }}
+        />
+      </div>
+      <div className="panel">
+        {filtered.map((w) => (
+          <div className="word-row" key={w.id}>
+            <strong>{w.term}</strong>
+            <ChevronRight size={14} />
+            <span>{w.preferred}</span>
+            <small>{w.category}</small>
+            <button
+              title="Edit word"
+              onClick={() => {
+                setWord(w);
+                document.querySelector('.workspace')?.scrollTo(0, 0);
+              }}
+            >
+              <Pencil size={15} />
+            </button>
+            {deleting === w.id ? (
+              <>
+                <button onClick={() => setDeleting(undefined)}>Cancel</button>
+                <button
+                  className="danger"
+                  onClick={() =>
+                    void run(async () => {
+                      await api('vocabulary.delete', { id: w.id });
+                      setDeleting(undefined);
+                      if (word.id === w.id) setWord(blank);
+                      await refresh();
+                    })
+                  }
+                >
+                  Confirm delete
+                </button>
+              </>
+            ) : (
+              <button title="Delete word" onClick={() => setDeleting(w.id)}>
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
+        ))}
+        {!filtered.length && (
+          <Empty>{words.length ? 'No matching terms.' : 'Add your first word above.'}</Empty>
+        )}
+      </div>
+    </>
+  );
+}
+function ModesPage({ settings, save, run }: { settings: Settings; save: Save; run: Run }) {
+  const [draft, setDraft] = useState(settings);
+  useEffect(() => setDraft((d) => ({ ...d, theme: settings.theme })), [settings.theme]);
+  return (
+    <>
+      <div className="info-strip">
+        <Sparkles size={18} />
+        <p>
+          Clean removes common fillers locally. Smart also groups transitions into paragraphs. Developer
+          applies preferred spellings. For full AI editing, choose an enhancement provider.
+        </p>
+      </div>
+      <div className="settings-grid">
+        {modes.map((mode) => (
+          <section className="panel form-panel" key={mode}>
+            <h2>{titles[mode]}</h2>
+            <p>{descriptions[mode]}</p>
+            <Toggle
+              label="Enable AI enhancement"
+              detail={
+                settings.enhancementProvider === 'none' ? 'Select a provider to use AI editing.' : undefined
+              }
+              checked={draft.modeConfigs[mode].enhance}
+              onChange={(enhance) =>
+                setDraft({
+                  ...draft,
+                  modeConfigs: { ...draft.modeConfigs, [mode]: { ...draft.modeConfigs[mode], enhance } },
+                })
+              }
+            />
+            <Field label="Language preference">
+              <Select
+                value={draft.modeConfigs[mode].language}
+                options={['auto', 'en', 'hi']}
+                onChange={(language) =>
+                  setDraft({
+                    ...draft,
+                    modeConfigs: {
+                      ...draft.modeConfigs,
+                      [mode]: { ...draft.modeConfigs[mode], language: language as 'auto' | 'en' | 'hi' },
+                    },
+                  })
+                }
+              />
+            </Field>
+            <Field label="Additional style instructions">
+              <textarea
+                value={draft.modeConfigs[mode].prompt}
+                maxLength={4000}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    modeConfigs: {
+                      ...draft.modeConfigs,
+                      [mode]: { ...draft.modeConfigs[mode], prompt: e.target.value },
+                    },
+                  })
+                }
+                placeholder="Optional preferences, such as short paragraphs."
+              />
+            </Field>
+          </section>
+        ))}
+      </div>
+      <Button primary onClick={() => void run(() => save(draft), 'Mode preferences saved')}>
+        Save mode preferences
+      </Button>
+    </>
+  );
+}
+
+function ProvidersPage({
+  data,
+  save,
+  run,
+  refresh,
+}: {
+  data: InitData;
+  save: Save;
+  run: Run;
+  refresh: () => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(data.settings);
+  useEffect(() => setDraft((d) => ({ ...d, theme: data.settings.theme })), [data.settings.theme]);
+  const [provider, setProvider] = useState<ProviderId>('openai');
+  const [key, setKey] = useState('');
+  const [models, setModels] = useState<string[]>([]);
+  const [connection, setConnection] = useState('');
+  const chooseProvider = (id: string) => {
+    setProvider(id as ProviderId);
+    setModels([]);
+    setConnection('');
+    setKey('');
+  };
+  const updateModel = (kind: string, id: string, model: string) =>
+    setDraft({ ...draft, providerModels: { ...draft.providerModels, [`${kind}.${id}`]: model } });
+  const month = new Date().toISOString().slice(0, 7);
+  const usage = data.usage.filter((u) => u.created.startsWith(month));
+  return (
+    <>
+      <div className="info-strip">
+        <ShieldCheck size={18} />
+        <p>
+          {draft.localOnly
+            ? 'Local-only is enabled. Turn it off in Settings → Privacy before using or testing cloud providers.'
+            : 'Cloud speech sends audio; cloud enhancement sends transcript text. Only selected providers receive your data.'}
+        </p>
+      </div>
+      <div className="settings-grid">
+        <section className="panel form-panel">
+          <h2>Speech recognition</h2>
+          <p>Turn your recording into a transcript.</p>
+          <Field label="Speech provider">
+            <Select
+              value={draft.speechProvider}
+              options={speechProviders}
+              onChange={(v) => setDraft({ ...draft, speechProvider: v as Settings['speechProvider'] })}
+            />
+          </Field>
+          {draft.speechProvider !== 'local' && (
+            <Field label="Speech model">
+              <input
+                value={draft.providerModels[`speech.${draft.speechProvider}`] ?? ''}
+                onChange={(e) => updateModel('speech', draft.speechProvider, e.target.value)}
+                list="provider-models"
+              />
+            </Field>
+          )}
+        </section>
+        <section className="panel form-panel">
+          <h2>Text enhancement</h2>
+          <p>Optional rewriting after transcription.</p>
+          <Field label="Enhancement provider">
+            <Select
+              value={draft.enhancementProvider}
+              options={enhancementProviders}
+              onChange={(v) =>
+                setDraft({ ...draft, enhancementProvider: v as Settings['enhancementProvider'] })
+              }
+            />
+          </Field>
+          {draft.enhancementProvider !== 'none' && (
+            <Field
+              label="Enhancement model"
+              hint="Test the provider below to discover available models, then select a text model."
+            >
+              <input
+                value={draft.providerModels[`enhancement.${draft.enhancementProvider}`] ?? ''}
+                onChange={(e) => updateModel('enhancement', draft.enhancementProvider, e.target.value)}
+                list="provider-models"
+              />
+            </Field>
+          )}
+        </section>
+      </div>
+      <Button primary onClick={() => void run(() => save(draft), 'Provider choices saved')}>
+        Save provider choices
+      </Button>
+      <section className="panel form-panel spaced">
+        <h2>Credentials & connection</h2>
+        <div className="form-grid">
+          <Field label="Provider">
+            <Select value={provider} options={providerIds} onChange={chooseProvider} />
+          </Field>
+          {provider !== 'ollama' && (
+            <Field
+              label={data.keys[provider] ? 'Replace saved API key' : 'API key'}
+              hint="Encrypted by Windows. Saved keys are never displayed."
+            >
+              <input
+                type="password"
+                autoComplete="off"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                placeholder={data.keys[provider] ? 'Key is securely saved' : 'Paste your API key'}
+              />
+            </Field>
+          )}
+        </div>
+        <div className="row">
+          {provider !== 'ollama' && (
+            <>
+              <Button
+                disabled={!key.trim()}
+                onClick={() =>
+                  void run(async () => {
+                    await api('provider.key', { provider, key: key.trim() });
+                    setKey('');
+                    setModels([]);
+                    setConnection('');
+                    await refresh();
+                  }, 'Key saved securely')
+                }
+              >
+                Save key
+              </Button>
+              {data.keys[provider] && (
+                <Button
+                  onClick={() =>
+                    void run(async () => {
+                      await api('provider.key', { provider, key: '' });
+                      setKey('');
+                      setModels([]);
+                      setConnection('');
+                      await refresh();
+                    }, 'Key removed')
+                  }
+                >
+                  Remove key
+                </Button>
+              )}
+            </>
+          )}
+          <Button
+            onClick={() =>
+              void run(async () => {
+                setConnection('');
+                setModels([]);
+                const result = await api<string[]>('provider.test', { provider });
+                setModels(result);
+                setConnection(
+                  `Connected. ${result.length ? `${result.length} models found.` : 'Credentials accepted.'}`,
+                );
+              })
+            }
+          >
+            <Plug size={15} />
+            Test connection & list models
+          </Button>
+        </div>
+        {connection && <p className="success">{connection}</p>}
+        {models.length > 0 && (
+          <details>
+            <summary>Available model IDs</summary>
+            <p className="model-list">{models.join(', ')}</p>
+          </details>
+        )}
+        <datalist id="provider-models">
+          {models.map((model) => (
+            <option key={model} value={model} />
+          ))}
+        </datalist>
+      </section>
+      <section className="panel form-panel spaced">
+        <h2>Usage this month</h2>
+        <div className="stat-row">
+          <Stat
+            label="Audio processed"
+            value={`${(usage.reduce((n, u) => n + u.seconds, 0) / 60).toFixed(1)} min`}
+            detail="Local and cloud combined"
+          />
+          <Stat
+            label="Tokens reported"
+            value={usage.reduce((n, u) => n + u.input_tokens + u.output_tokens, 0).toLocaleString()}
+            detail="When returned by the provider"
+          />
+          <Stat
+            label="Estimated cost (USD)"
+            value={`$${usage.reduce((n, u) => n + (u.cost ?? 0), 0).toFixed(4)}`}
+            detail={
+              usage.some((u) => u.cost === null)
+                ? 'Some calls have unknown cost'
+                : 'Based on your configured rates'
+            }
+          />
+        </div>
+        <p>
+          Rates are your estimates, not a provider invoice. Configure them in Settings. Provider-side spending
+          limits offer stronger protection.
+        </p>
+      </section>
+    </>
+  );
+}
+
+function Microphone({
+  settings,
+  change,
+  run,
+}: {
+  settings: Settings;
+  change: (settings: Settings) => void;
+  run: Run;
+}) {
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [testing, setTesting] = useState(false);
+  const [level, setLevel] = useState(0);
+  const recorder = useRef(new Recorder());
+  useEffect(() => {
+    const list = () =>
+      void navigator.mediaDevices
+        .enumerateDevices()
+        .then((devices) => setDevices(devices.filter((d) => d.kind === 'audioinput' && d.deviceId)))
+        .catch(() => undefined);
+    list();
+    navigator.mediaDevices.addEventListener('devicechange', list);
+    return () => navigator.mediaDevices.removeEventListener('devicechange', list);
+  }, []);
+  useEffect(
+    () => () => {
+      void recorder.current.cancel();
+    },
+    [],
+  );
+  return (
+    <>
+      <Field label="Microphone">
+        <select
+          value={settings.microphone}
+          onChange={(e) => change({ ...settings, microphone: e.target.value })}
+        >
+          <option value="">System default microphone</option>
+          {settings.microphone && !devices.some((d) => d.deviceId === settings.microphone) && (
+            <option value={settings.microphone}>Saved device · check connection</option>
+          )}
+          {devices.map((device, index) => (
+            <option key={device.deviceId} value={device.deviceId}>
+              {device.label || `Microphone ${index + 1}`}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="row">
+        <Button
+          onClick={() =>
+            void run(async () => {
+              const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              stream.getTracks().forEach((t) => t.stop());
+              setDevices(
+                (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'),
+              );
+            })
+          }
+        >
+          <Headphones size={15} />
+          Find microphones
+        </Button>
+        <Button
+          onClick={() =>
+            void run(async () => {
+              if (testing) {
+                await recorder.current.cancel();
+                setTesting(false);
+                return;
+              }
+              await recorder.current.start(
+                { ...settings, silenceStop: 0 },
+                (next) => setLevel(next),
+                () => {
+                  void recorder.current.cancel();
+                  setTesting(false);
+                },
+              );
+              setTesting(true);
+            })
+          }
+        >
+          <Volume2 size={15} />
+          {testing ? 'Stop test' : 'Test input level'}
+        </Button>
+      </div>
+      {testing && (
+        <div className="mic-test">
+          <meter min="0" max="1" value={level} />
+          <small>Input level: {Math.round(level * 100)}% · This test is not saved or transcribed.</small>
+        </div>
+      )}
+    </>
+  );
+}
+function Models({
+  health,
+  settings,
+  change,
+  run,
+}: {
+  health: Health;
+  settings: Settings;
+  change: (settings: Settings) => void;
+  run: Run;
+}) {
+  const download = health.model.download;
+  const [remove, setRemove] = useState('');
+  return (
+    <>
+      <Field label="Local model">
+        <Select
+          value={settings.localModel}
+          options={['tiny', 'base', 'small', 'medium']}
+          onChange={(v) => change({ ...settings, localModel: v as Settings['localModel'] })}
+        />
+      </Field>
+      <p className="muted">
+        Small is recommended for a 4 GB GPU. Models are downloaded from Hugging Face only when you request
+        them.
+      </p>
+      <div className="row">
+        <span className="pill">
+          {health.model.available.includes(settings.localModel) ? 'Downloaded' : 'Not downloaded'}
+        </span>
+        <Button
+          disabled={download.state === 'downloading'}
+          onClick={() =>
+            void run(() => api('model.download', { name: settings.localModel }), 'Model download started')
+          }
+        >
+          <Download size={15} />
+          {health.model.available.includes(settings.localModel) ? 'Repair download' : 'Download model'}
+        </Button>
+        {health.model.loaded && (
+          <Button onClick={() => void run(() => api('model.unload'), 'Model unloaded')}>Unload</Button>
+        )}
+        {health.model.available.includes(settings.localModel) &&
+          (remove === settings.localModel ? (
+            <>
+              <Button onClick={() => setRemove('')}>Keep model</Button>
+              <Button
+                className="danger"
+                onClick={() =>
+                  void run(async () => {
+                    await api('model.remove', { name: remove });
+                    setRemove('');
+                  }, 'Model files removed')
+                }
+              >
+                Confirm removal
+              </Button>
+            </>
+          ) : (
+            <Button
+              disabled={download.state === 'downloading'}
+              onClick={() => setRemove(settings.localModel)}
+            >
+              Remove model
+            </Button>
+          ))}
+      </div>
+      {download.state === 'downloading' && (
+        <p className="download-status">
+          <RefreshCw className="spin" size={14} />
+          Downloading {download.model}: {download.files} of {download.total || '?'} files complete. The
+          weights file can take several minutes.
+        </p>
+      )}
+      {download.error && <p className="error">{download.error}</p>}
+    </>
+  );
+}
+function SettingsPage({
+  section,
+  setSection,
+  settings,
+  health,
+  save,
+  run,
+  refresh,
+}: {
+  settings: Settings;
+  health: Health;
+  save: Save;
+  run: Run;
+  refresh: () => Promise<void>;
+  section: string;
+  setSection: (v: string) => void;
+}) {
+  const [draft, setDraft] = useState(settings);
+  useEffect(() => setDraft((d) => ({ ...d, theme: settings.theme })), [settings.theme]);
+  const [clear, setClear] = useState(false);
+  const [rateId, setRateId] = useState('speech.openai');
+  const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
+    setDraft({ ...draft, [key]: value });
+  const rate = draft.rates[rateId] ?? { minute: 0, input: 0, output: 0 };
+  return (
+    <>
+      <div className="save-bar">
+        <span>
+          {JSON.stringify(draft) === JSON.stringify(settings) ? 'Settings are up to date' : 'Unsaved changes'}
+        </span>
+        <Button primary onClick={() => void run(() => save(draft), 'Settings saved')}>
+          Save settings
+        </Button>
+      </div>
+      <div className="tabs">
+        {['General', 'Shortcuts', 'Speech', 'Privacy', 'Usage'].map((t) => (
+          <button key={t} aria-pressed={section === t} onClick={() => setSection(t)}>
+            {t === 'Shortcuts' ? 'Shortcuts & insertion' : t}
+          </button>
+        ))}
+      </div>
+      <div className="settings-grid preferences">
+        {section === 'General' && (
+          <>
+            <section className="panel form-panel">
+              <h2>General & appearance</h2>
+              <Field label="Theme">
+                <Select
+                  value={draft.theme}
+                  options={['system', 'light', 'dark']}
+                  onChange={(v) => update('theme', v as Settings['theme'])}
+                />
+              </Field>
+              <ByteSettings />
+              <Toggle
+                label="Dictation sounds"
+                detail="Play short tones when recording starts, stops, finishes or fails."
+                checked={draft.soundEffects}
+                onChange={(v) => update('soundEffects', v)}
+              />
+              {draft.soundEffects && (
+                <Button onClick={() => void playCue('RECORDING')}>
+                  <Volume2 size={15} /> Preview start sound
+                </Button>
+              )}
+              <Toggle
+                label="Keep running in the tray"
+                detail="Closing the window keeps global dictation available."
+                checked={draft.trayOnClose}
+                onChange={(v) => update('trayOnClose', v)}
+              />
+              <Toggle
+                label="Start with Windows"
+                detail="Applied by the installed application."
+                checked={draft.autoStart}
+                onChange={(v) => update('autoStart', v)}
+              />
+              <Toggle
+                label="Completion notifications"
+                checked={draft.notifications}
+                onChange={(v) => update('notifications', v)}
+              />
+            </section>
+            <section className="panel form-panel">
+              <h2>Microphone & audio</h2>
+              <Microphone settings={draft} change={setDraft} run={run} />
+              <Toggle
+                label="Noise suppression"
+                detail="Optional browser processing; may affect speech detail."
+                checked={draft.noiseSuppression}
+                onChange={(v) => update('noiseSuppression', v)}
+              />
+              <Field
+                label="Stop after silence (seconds)"
+                hint="0 disables automatic silence stop. Recordings are limited to 3 minutes."
+              >
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  value={draft.silenceStop}
+                  onChange={(e) => update('silenceStop', Number(e.target.value))}
+                />
+              </Field>
+            </section>
+          </>
+        )}
+        {section === 'Shortcuts' && (
+          <>
+            <section className="panel form-panel">
+              <h2>Keyboard shortcuts</h2>
+              <ShortcutMode value={draft.shortcutMode} change={(v) => update('shortcutMode', v)} />
+              {(['shortcut', 'pushShortcut', 'openShortcut', 'pasteShortcut'] as const).map((binding) => (
+                <ShortcutField
+                  key={binding}
+                  binding={binding}
+                  draft={draft}
+                  change={(value) => update(binding, value)}
+                />
+              ))}
+              <small>Select a shortcut and press the keys together. Save settings to apply changes.</small>
+            </section>
+            <section className="panel form-panel">
+              <h2>Text insertion</h2>
+              <Field label="After transcription">
+                <Select
+                  value={draft.insertion}
+                  options={['preview', 'auto', 'copy']}
+                  onChange={(v) => update('insertion', v as Settings['insertion'])}
+                />
+              </Field>
+              <Toggle
+                label="Restore text clipboard after paste"
+                detail="Keeps formatted content intact. Use Copy for multiline text and terminals."
+                checked={draft.restoreClipboard}
+                onChange={(v) => update('restoreClipboard', v)}
+              />
+              <p>
+                Start with the global shortcut while your destination app has focus. Elevated apps and some
+                terminals may require manual paste.
+              </p>
+            </section>
+          </>
+        )}
+        {section === 'Speech' && (
+          <>
+            <section className="panel form-panel">
+              <h2>Local speech recognition</h2>
+              <Models health={health} settings={draft} change={setDraft} run={run} />
+              <div className="form-grid">
+                <Field label="Compute device">
+                  <Select
+                    value={draft.device}
+                    options={['auto', 'cpu']}
+                    onChange={(v) => update('device', v as Settings['device'])}
+                  />
+                </Field>
+                <Field label="Language">
+                  <Select
+                    value={draft.language}
+                    options={['auto', 'en', 'hi']}
+                    onChange={(v) => update('language', v as Settings['language'])}
+                  />
+                </Field>
+                <Field label="Beam size">
+                  <input
+                    type="number"
+                    min="1"
+                    max="10"
+                    value={draft.beamSize}
+                    onChange={(e) => update('beamSize', Number(e.target.value))}
+                  />
+                </Field>
+                <Field label="Temperature">
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.1"
+                    value={draft.temperature}
+                    onChange={(e) => update('temperature', Number(e.target.value))}
+                  />
+                </Field>
+              </div>
+              <Toggle
+                label="Filter silence with VAD"
+                checked={draft.vad}
+                onChange={(v) => update('vad', v)}
+              />
+            </section>
+          </>
+        )}
+        {section === 'Privacy' && (
+          <>
+            <section className="panel form-panel">
+              <h2>Privacy & storage</h2>
+              <Toggle
+                label="Local-only mode"
+                detail="Blocks cloud requests and connection tests. Explicit model downloads remain available."
+                checked={draft.localOnly}
+                onChange={(v) => update('localOnly', v)}
+              />
+              <Toggle
+                label="Save dictation history"
+                detail="Audio is never saved to disk. Failed recordings remain in memory for retry until discarded or exit."
+                checked={draft.historyEnabled}
+                onChange={(v) => update('historyEnabled', v)}
+              />
+              <Field label="Keep history for (days)" hint="0 keeps history until manually deleted.">
+                <input
+                  type="number"
+                  min="0"
+                  max="3650"
+                  value={draft.retentionDays}
+                  onChange={(e) => update('retentionDays', Number(e.target.value))}
+                />
+              </Field>
+              <div className="row">
+                <Button onClick={() => void run(() => api('data.export'))}>Export personal data</Button>
+                <Button onClick={() => setClear(!clear)}>Delete all history</Button>
+              </div>
+              {clear && (
+                <div className="warning">
+                  <p>This permanently removes all saved dictations and corrections.</p>
+                  <Button
+                    onClick={() =>
+                      void run(async () => {
+                        await api('history.delete');
+                        setClear(false);
+                        await refresh();
+                      }, 'History deleted')
+                    }
+                  >
+                    Confirm deletion
+                  </Button>
+                  <Button onClick={() => setClear(false)}>Keep history</Button>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+        {section === 'Usage' && (
+          <>
+            <section className="panel form-panel">
+              <h2>Enhancement limits</h2>
+              <Field label="Maximum output tokens">
+                <input
+                  type="number"
+                  min="64"
+                  max="8192"
+                  value={draft.maxOutput}
+                  onChange={(e) => update('maxOutput', Number(e.target.value))}
+                />
+              </Field>
+              <Field label="Provider timeout (seconds)">
+                <input
+                  type="number"
+                  min="5"
+                  max="180"
+                  value={draft.timeoutSeconds}
+                  onChange={(e) => update('timeoutSeconds', Number(e.target.value))}
+                />
+              </Field>
+              <Field
+                label="Monthly estimated cloud limit (USD)"
+                hint="0 disables the local budget gate. Configure rates to use this limit."
+              >
+                <input
+                  type="number"
+                  min="0"
+                  max="10000"
+                  step="0.01"
+                  value={draft.monthlyLimit}
+                  onChange={(e) => update('monthlyLimit', Number(e.target.value))}
+                />
+              </Field>
+            </section>
+            <section className="panel form-panel">
+              <h2>Your estimated provider rates</h2>
+              <p>Enter verified rates from your provider. No current pricing is assumed.</p>
+              <Field label="Operation / provider">
+                <Select
+                  value={rateId}
+                  options={[
+                    ...speechProviders.filter((p) => p !== 'local').map((p) => `speech.${p}`),
+                    ...enhancementProviders
+                      .filter((p) => !['none', 'ollama'].includes(p))
+                      .map((p) => `enhancement.${p}`),
+                  ]}
+                  onChange={setRateId}
+                />
+              </Field>
+              {(rateId.startsWith('speech') ? (['minute'] as const) : (['input', 'output'] as const)).map(
+                (key) => (
+                  <Field
+                    key={key}
+                    label={key === 'minute' ? 'USD per audio minute' : `USD per million ${key} tokens`}
+                  >
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      value={rate[key]}
+                      onChange={(e) =>
+                        update('rates', {
+                          ...draft.rates,
+                          [rateId]: { ...rate, [key]: Number(e.target.value) },
+                        })
+                      }
+                    />
+                  </Field>
+                ),
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+function Diagnostics({ data, run, refresh }: { data: InitData; run: Run; refresh: () => Promise<void> }) {
+  const rows = [
+    ['Application', `GupShup Likho ${data.version}`],
+    ['Local service', data.health.ok ? 'Connected over authenticated loopback' : 'Unavailable'],
+    ['Python', data.health.python],
+    ['Database', data.health.database],
+    ['Model loaded', data.health.model.loaded ?? 'None — loaded on first transcription'],
+    ['Detected CUDA devices', String(data.health.model.gpuCount)],
+    [
+      'GPU inference',
+      data.health.model.gpuFailed
+        ? 'Fallback to CPU'
+        : data.health.model.device === 'cuda'
+          ? 'Active · FP16'
+          : 'Inactive',
+    ],
+    ['Inference device', data.health.model.loading ? 'Loading…' : data.health.model.device],
+    ['Downloaded models', data.health.model.available.join(', ') || 'None'],
+    [
+      'Cloud access',
+      data.settings.localOnly ? 'Blocked by local-only mode' : 'Enabled for selected providers',
+    ],
+    ['Credential storage', 'Windows DPAPI via Electron safeStorage'],
+  ];
+  return (
+    <section className="panel form-panel">
+      <h2>System health</h2>
+      <dl className="diagnostics">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        GPU and CUDA compatibility are determined during actual inference. Automatic mode falls back to CPU if
+        the required runtime cannot load.
+      </p>
+      <div className="row">
+        <Button onClick={() => void run(refresh)}>
+          <RefreshCw size={15} />
+          Refresh
+        </Button>
+        <Button
+          onClick={() =>
+            void run(async () => {
+              await api('service.restart');
+              await refresh();
+            }, 'Local service restarted')
+          }
+        >
+          Restart local service
+        </Button>
+        <Button onClick={() => void run(() => api('data.export'))}>Export personal data</Button>
+      </div>
+      <p className="muted">
+        Diagnostics do not expose API keys or dictated text. Errors appear with the current operation.
+      </p>
+      <details>
+        <summary>Recent sanitized events</summary>
+        <pre className="model-list">
+          {data.diagnostics
+            ?.map((entry) => `${entry.time}  ${entry.event}${entry.state ? ` · ${entry.state}` : ''}`)
+            .join('\n') || 'No events yet.'}
+        </pre>
+      </details>
+    </section>
+  );
+}
+function Onboarding({
+  result,
+  settings,
+  health,
+  save,
+  run,
+  snapshot,
+}: {
+  settings: Settings;
+  health: Health;
+  save: Save;
+  run: Run;
+  snapshot: Snapshot;
+  result: ReactNode;
+}) {
+  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useState(settings);
+  const steps = [
+    'Welcome',
+    'Microphone',
+    'Local model',
+    'Providers',
+    'Your mode',
+    'Shortcut',
+    'Try it',
+    'Ready',
+  ];
+  return (
+    <section className="onboarding">
+      <aside>
+        <Brand />
+        <nav>
+          {steps.map((name, i) => (
+            <button
+              key={name}
+              aria-current={i === step ? 'step' : undefined}
+              aria-label={'Onboarding: ' + name}
+              disabled={!inactive(snapshot)}
+              onClick={() => setStep(i)}
+            >
+              <span>{i + 1}</span>
+              {name}
+            </button>
+          ))}
+        </nav>
+      </aside>
+      <div className="guide" key={step}>
+        <div className="eyebrow">
+          Setup · {step + 1} of {steps.length}
+        </div>
+        <h1>
+          {
+            [
+              'Welcome to GupShup Likho',
+              'Check your microphone',
+              'Choose a Whisper model',
+              'Choose speech recognition',
+              'Choose a writing mode',
+              'Set your shortcut',
+              'Try a dictation',
+              'You’re ready to dictate',
+            ][step]
+          }
+        </h1>
+        {step === 0 && (
+          <p>
+            Turn speech into text in your Windows apps. Set up your microphone and download a speech model to
+            dictate offline. No account required.
+          </p>
+        )}
+        {step === 0 && (
+          <div className="setup-art">
+            <div className="floating-mic">
+              <Mic size={29} />
+            </div>
+          </div>
+        )}
+        {step === 1 && <Microphone settings={draft} change={setDraft} run={run} />}
+        {step === 2 && <Models health={health} settings={draft} change={setDraft} run={run} />}
+        {step === 3 && (
+          <>
+            <Field label="Speech provider">
+              <Select
+                value={draft.speechProvider}
+                options={speechProviders}
+                onChange={(v) => setDraft({ ...draft, speechProvider: v as Settings['speechProvider'] })}
+              />
+            </Field>
+            <p>
+              Local Whisper needs no account. To use cloud speech later, configure a key in Providers and
+              explicitly disable local-only mode in Settings.
+            </p>
+          </>
+        )}
+        {step === 4 && (
+          <Field label="Default dictation mode">
+            <Select
+              value={draft.mode}
+              options={modes}
+              onChange={(v) => setDraft({ ...draft, mode: v as Mode })}
+            />
+          </Field>
+        )}
+        {step === 5 && (
+          <>
+            <ShortcutMode
+              value={draft.shortcutMode}
+              change={(shortcutMode) => setDraft({ ...draft, shortcutMode })}
+            />
+            {(['shortcut', 'pushShortcut'] as const).map((binding) => (
+              <ShortcutField
+                key={binding}
+                binding={binding}
+                draft={draft}
+                change={(value) => setDraft({ ...draft, [binding]: value })}
+              />
+            ))}
+          </>
+        )}
+        {step === 6 && (
+          <>
+            <p>
+              {draft.speechProvider === 'local' && !health.model.available.includes(draft.localModel)
+                ? 'Download your model in step 3 before recording, or continue and set it up later.'
+                : 'Say a short sentence, then stop. Your transcript will appear below.'}
+            </p>
+            <Button
+              disabled={
+                (!inactive(snapshot) && snapshot.state !== 'RECORDING') ||
+                (inactive(snapshot) &&
+                  draft.speechProvider === 'local' &&
+                  !health.model.available.includes(draft.localModel))
+              }
+              onClick={() =>
+                void run(async () => {
+                  if (inactive(snapshot)) await save(draft);
+                  await api('record.toggle');
+                })
+              }
+            >
+              <Mic size={15} />
+              {snapshot.state === 'RECORDING' ? 'Stop sample dictation' : 'Start sample dictation'}
+            </Button>
+          </>
+        )}
+        {step === 7 && (
+          <p>
+            You’re ready to speak your mind. For insertion, put the cursor in your writing app and{' '}
+            {draft.shortcutMode === 'hold' ? 'hold' : 'press'} {shortcutLabel(draft.shortcut)}
+            {draft.shortcutMode === 'hold'
+              ? ' while speaking, then release to transcribe.'
+              : ' to start and again to stop.'}{' '}
+            {draft.pushShortcut && 'Or hold ' + shortcutLabel(draft.pushShortcut) + ' while speaking.'}
+          </p>
+        )}
+        <div className={step === 6 ? 'sample-step' : ''}>{result}</div>
+        <div className="onboarding-actions">
+          <Button
+            disabled={!inactive(snapshot)}
+            primary={step === 7}
+            onClick={() => void run(() => save({ ...draft, onboarded: true }))}
+          >
+            {step === 7 ? 'Finish setup' : 'Set up later'}
+          </Button>
+          {step > 0 && (
+            <Button disabled={!inactive(snapshot)} onClick={() => setStep(step - 1)}>
+              Back
+            </Button>
+          )}
+          {step < 7 && (
+            <Button
+              primary
+              disabled={!inactive(snapshot)}
+              onClick={() =>
+                void run(async () => {
+                  await save(draft);
+                  setStep(step + 1);
+                })
+              }
+            >
+              Continue <ChevronRight size={15} />
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

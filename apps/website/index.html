@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#090a1d" />
+    <meta
+      name="description"
+      content="Dictate into Windows apps with GupShup Likho. Transcribe locally with Whisper, review the text and paste into your editor."
+    />
+    <title>GupShup Likho — Private dictation for Windows</title>
+    <link rel="icon" href="mark.png" />
+    <link rel="stylesheet" href="site.css" />
+    <script src="demo.js" defer></script>
+  </head>
+  <body id="top">
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <symbol id="win" viewBox="0 0 20 20">
+        <path
+          stroke="none"
+          fill="currentColor"
+          d="M1 1h8.4v8.4H1zm9.6 0H19v8.4h-8.4zM1 10.6h8.4V19H1zm9.6 0H19V19h-8.4z"
+        />
+      </symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></symbol>
+      <symbol id="mic" viewBox="0 0 24 24">
+        <rect x="9" y="2" width="6" height="13" rx="3" />
+        <path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3" />
+      </symbol>
+      <symbol id="shield" viewBox="0 0 24 24">
+        <path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z" />
+        <path d="m8.5 11.5 2.5 2.5 5-5" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></symbol>
+      <symbol id="replay" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .6 6" /></symbol>
+    </svg>
+    <main>
+      <div class="night">
+        <header>
+          <a href="#top" class="brand"><img src="mark.png" width="34" height="34" alt="" />GupShup Likho</a>
+          <nav id="navigation">
+            <a href="#demo">Try a sample</a><a href="#workflow">How it works</a><a href="#privacy">Privacy</a
+            ><a href="#faq">FAQ</a>
+          </nav>
+          <a class="top-download" href="#download"
+            >Get the app <svg><use href="#down" /></svg
+          ></a>
+          <button
+            class="menu"
+            aria-expanded="false"
+            aria-controls="navigation"
+            aria-label="Toggle navigation"
+          >
+            <svg viewBox="0 0 24 24"><path d="M3 7h18M3 17h18" /></svg>
+          </button>
+        </header>
+        <section class="hero">
+          <div class="horizon"></div>
+          <div class="eyeline"><span></span>Private voice typing for Windows</div>
+          <h1>Speak freely.<br /><em>Write anywhere.</em></h1>
+          <p>
+            Turn your voice into text in the apps you already use.<br />
+            Dictate on your PC, even when you’re offline.
+          </p>
+          <div class="buttons">
+            <a class="action" download href="GupShup-Likho-Setup-0.5.1.exe"
+              ><svg><use href="#win" /></svg> Download for Windows</a
+            >
+            <a class="secondary" href="#demo" id="play"
+              ><svg viewBox="0 0 24 24">
+                <path
+                  fill="currentColor"
+                  stroke="none"
+                  d="M6 4a1 1 0 0 1 1.6-.9l13 8a1 1 0 0 1 0 1.8l-13 8A1 1 0 0 1 6 20Z"
+                /></svg
+              >See it in action</a
+            >
+          </div>
+          <small>Windows x64 &nbsp; · &nbsp; Unsigned preview &nbsp; · &nbsp; No account required</small>
+        </section>
+        <section id="demo" aria-label="Interactive dictation sample">
+          <div class="glass">
+            <div class="sample">
+              <div class="sample-head">
+                <span><img src="mark.png" width="23" height="23" alt="" /> Dictation sample</span
+                ><button id="replay">
+                  <svg><use href="#replay" /></svg>Replay
+                </button>
+              </div>
+              <div class="tabs" aria-label="Sample writing mode" role="group">
+                <button data-mode="verbatim" aria-pressed="false">Verbatim</button>
+                <button data-mode="clean" aria-pressed="true">Clean</button>
+                <button data-mode="smart" aria-pressed="false">Smart</button>
+                <button data-mode="developer" aria-pressed="false">Developer</button>
+              </div>
+              <div class="text-pair">
+                <div>
+                  <h3>Spoken</h3>
+                  <p id="raw">Hey Priya, um, can you send the project notes before our call at three?</p>
+                </div>
+                <div>
+                  <h3>Written</h3>
+                  <p aria-live="polite" id="written">
+                    Hey Priya, can you send the project notes before our call at three?
+                  </p>
+                </div>
+              </div>
+              <div class="player">
+                <svg><use href="#mic" /></svg><span class="levels" aria-hidden="true"></span
+                ><span id="timer">0:05</span>
+              </div>
+            </div>
+          </div>
+          <p class="caption">Interactive example · No microphone access</p>
+        </section>
+      </div>
+      <section id="workflow" class="wrap">
+        <div class="tag">How it works</div>
+        <h2>From thought to <em>text.</em></h2>
+        <div class="steps">
+          <article>
+            <span>01</span>
+            <h3>Start with a shortcut</h3>
+            <p>
+              Place your cursor in a text field. Hold <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> to
+              start recording.
+            </p>
+          </article>
+          <article>
+            <span>02</span>
+            <h3>Speak at your pace</h3>
+            <p>
+              Release the keys to transcribe. For hands-free recording, choose “Press to start and stop” in shortcut settings.
+            </p>
+          </article>
+          <article>
+            <span>03</span>
+            <h3>Review and insert</h3>
+            <p>
+              Check the preview and copy your text. Prefer to stay in your editor? Turn on automatic insertion
+              in Settings.
+            </p>
+          </article>
+        </div>
+        <div class="shot">
+          <img
+            loading="lazy"
+            src="desktop.png"
+            alt="GupShup Likho desktop recorder with writing mode, language and microphone controls"
+          />
+        </div>
+        <p class="illustration-note">Desktop preview with sample dictations</p>
+      </section>
+      <section id="privacy" class="wrap">
+        <div class="privacy-art" aria-hidden="true">
+          <div class="shield">
+            <svg><use href="#shield" /></svg>
+          </div>
+        </div>
+        <div>
+          <div class="tag">Local by default</div>
+          <h2>Keep your voice <em>yours.</em></h2>
+          <p>
+            Download Whisper Small once, then transcribe on your PC. No recordings are saved to disk. You can
+            disable transcript history or choose how long to keep it.
+          </p>
+          <details>
+            <summary>What happens if I enable a cloud provider?</summary>
+            <p>
+              Cloud speech sends your recording to the service you select. Cloud rewriting sends text and
+              instructions. Local-only mode blocks both.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section id="faq" class="wrap">
+        <div>
+          <div class="tag">FAQ</div>
+          <h2>Good to <em>know.</em></h2>
+        </div>
+        <div>
+          <details>
+            <summary>What do I need to get started?</summary>
+            <p>
+              A Windows x64 PC, a microphone and an internet connection for the initial download. The
+              installer is about 650 MB. Whisper Small adds roughly 485 MB. A compatible NVIDIA GPU can speed
+              up transcription. CPU processing is also available.
+            </p>
+          </details>
+          <details>
+            <summary>Can I use English and Hindi?</summary>
+            <p>
+              Choose English, Hindi or automatic language detection. For mixed Hindi and English, try
+              Auto-detect and review names and technical terms before inserting.
+            </p>
+          </details>
+          <details>
+            <summary>Which apps can I dictate into?</summary>
+            <p>
+              Automatic insertion has been tested in Chrome text fields and VS Code. Keep the destination
+              focused. Use Copy for terminals, multiline results and apps that block insertion.
+            </p>
+          </details>
+          <details>
+            <summary>Do I need an API key?</summary>
+            <p>
+              Local dictation works without an account or key. Optional cloud providers require your own
+              credentials and may charge for usage.
+            </p>
+          </details>
+          <details>
+            <summary>Where are my transcripts stored?</summary>
+            <p>
+              By default, transcripts stay in a local, unencrypted database for 30 days. In Settings → Privacy
+              you can export them, clear them or turn off history. Remove sensitive data before uninstalling.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section class="wrap" id="download">
+        <div class="end">
+          <img width="58" height="58" src="mark.png" alt="" />
+          <h2>Give your keyboard <em>a break.</em></h2>
+          <a class="action" download href="GupShup-Likho-Setup-0.5.1.exe"
+            ><svg><use href="#win" /></svg>Download for Windows</a
+          >
+          <small
+            >Unsigned preview 0.5.1 · Windows x64 ·
+            <a href="GupShup-Likho-Setup-0.5.1.exe.sha256" download>SHA-256 checksum</a></small
+          >
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a href="#top" class="brand"><img src="mark.png" width="30" height="30" alt="" />GupShup Likho</a
+      ><a href="#privacy">Privacy</a><a href="#faq">FAQ</a><a href="#top">Back to top ↑</a>
+    </footer>
+  </body>
+</html>
