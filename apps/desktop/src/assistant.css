@@ -1,0 +1,77 @@
+.byte-page {
+  max-width: 820px;
+  margin: auto;
+}
+.byte-page .tabs {
+  margin: 0;
+}
+.byte-page .section-heading {
+  margin: 22px 0 12px;
+}
+.byte-head > div:nth-child(2) {
+  flex: 1;
+}
+.byte-page .hold-button {
+  background: var(--soft);
+  color: var(--accent);
+  border: 1px solid var(--line);
+}
+.byte-page .hold-button kbd {
+  color: inherit;
+  border-color: var(--line);
+  background: var(--panel);
+}
+.byte-icon {
+  width: 68px;
+}
+.byte-compose textarea {
+  resize: vertical;
+  font-size: 15px;
+  padding: 14px;
+}
+.byte-exchange {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 22px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.byte-exchange > p {
+  background: var(--soft);
+  align-self: flex-end;
+  padding: 12px 16px;
+  max-width: 88%;
+  border-radius: 18px 18px 4px;
+}
+.byte-exchange > div {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px 18px 18px;
+  padding: 16px 20px;
+  line-height: 1.65;
+}
+.byte-exchange strong {
+  color: var(--accent);
+}
+.byte-draft {
+  margin-top: 12px;
+  white-space: normal;
+  box-shadow: none;
+  background: var(--bg);
+}
+[data-speaking='true'] .byte-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: byte-speech 0.38s infinite alternate;
+}
+@keyframes byte-speech {
+  0%,
+  65% {
+    transform: scaleY(0.32);
+  }
+  40%,
+  100% {
+    transform: scaleY(1.2);
+  }
+}

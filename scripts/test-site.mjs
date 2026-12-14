@@ -77,7 +77,7 @@ try {
   const exe = links.find((url) => url.endsWith('.exe'));
   const hash = createHash('sha256');
   for await (const chunk of createReadStream('release/website/' + exe)) hash.update(chunk);
-  expect(hash.digest('hex')).toBe((await readFile('release/0.5.1/' + exe + '.sha256', 'utf8')).split(' ')[0]);
+  expect(hash.digest('hex')).toBe((await readFile('release/0.7.0/' + exe + '.sha256', 'utf8')).split(' ')[0]);
   expect(issues).toEqual([]);
   console.log('Local navigation, installer checksum and assets passed.');
 } finally {

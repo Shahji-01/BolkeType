@@ -3,6 +3,7 @@ import {
   defaults,
   settingsSchema,
   type AppEvent,
+  type AssistantMode,
   type Dictation,
   type Settings,
   type HoldSource,
@@ -58,6 +59,12 @@ export class Controller {
     readonly service: LocalService,
     readonly vault: Vault,
     private emit: (event: AppEvent) => void,
+    private assistant?: (
+      mode: AssistantMode,
+      text: string,
+      signal: AbortSignal,
+      pid: number,
+    ) => Promise<void>,
   ) {}
   async initialize() {
     const saved = await this.service.call<Record<string, unknown>>('settings.get');
@@ -75,9 +82,9 @@ export class Controller {
     if (next !== 'INITIALIZING' && next !== 'RECORDING') delete this.snapshot.hold;
     this.emit({ type: 'state', snapshot: this.snapshot });
   }
-  press(source: HoldSource) {
+  press(source: HoldSource, assistant?: AssistantMode) {
     if (this.machine.active) return;
-    void this.toggle(source);
+    void this.toggle(source, assistant);
     return this.session;
   }
   release(source: HoldSource, session: number) {
@@ -85,7 +92,7 @@ export class Controller {
     if (this.machine.state === 'INITIALIZING') this.cancel();
     else if (this.machine.state === 'RECORDING') void this.toggle();
   }
-  async toggle(hold?: HoldSource) {
+  async toggle(hold?: HoldSource, assistant?: AssistantMode) {
     if (this.machine.state === 'RECORDING') {
       this.state('STOPPING');
       this.emit({ type: 'record:stop' });
@@ -99,6 +106,7 @@ export class Controller {
     const current = this.session;
     this.state('INITIALIZING', {
       hold,
+      assistant,
       text: '',
       original: '',
       error: '',
@@ -154,7 +162,15 @@ export class Controller {
         this.emit({ type: 'state', snapshot: this.snapshot });
         return;
       }
-      this.state('IDLE', { text: '', original: '', error: '', warning: '', canRetry: false, duration: 0 });
+      this.state('IDLE', {
+        assistant: undefined,
+        text: '',
+        original: '',
+        error: '',
+        warning: '',
+        canRetry: false,
+        duration: 0,
+      });
     }
   }
   async retry() {
@@ -223,7 +239,8 @@ export class Controller {
       settings.insertion = 'preview';
     }
     const modeLanguage = settings.modeConfigs[settings.mode].language;
-    if (modeLanguage !== 'auto') settings.language = modeLanguage;
+    if (this.snapshot.assistant) settings.language = 'auto';
+    else if (modeLanguage !== 'auto') settings.language = modeLanguage;
     const signal = this.abort.signal;
     const alive = () => {
       if (session !== this.session || signal.aborted) throw new Error('Cancelled');
@@ -247,6 +264,18 @@ export class Controller {
             );
       alive();
       if (!result.text.trim()) throw new Error('No speech detected. Try speaking closer to the microphone.');
+      if (this.snapshot.assistant) {
+        await this.usage(settings.speechProvider, 'speech', settings, duration);
+        alive();
+        if (!this.assistant || needsReview(result.text, duration))
+          throw Error('Please repeat your request more clearly.');
+        this.state('ENHANCING');
+        await this.assistant(this.snapshot.assistant, result.text.trim(), signal, this.target.pid);
+        alive();
+        this.audio = undefined;
+        this.state('COMPLETED', { canRetry: false });
+        return;
+      }
       this.snapshot.original = result.text;
       this.snapshot.text = result.text;
       this.snapshot.warning = result.warning ?? this.snapshot.warning;
@@ -317,6 +346,37 @@ export class Controller {
     } catch (error) {
       if (session === this.session && !signal.aborted) this.fail(error);
     }
+  }
+  async answer(
+    text: string,
+    prompt: string,
+    signal: AbortSignal,
+    history?: string[],
+    partial?: (text: string) => void,
+  ) {
+    const settings = structuredClone(this.settings);
+    if (settings.byteOllamaModel) {
+      settings.enhancementProvider = 'ollama';
+      settings.providerModels['enhancement.ollama'] = settings.byteOllamaModel;
+    }
+    const provider = settings.enhancementProvider;
+    if (provider === 'none')
+      throw Error(
+        'Choose an enhancement provider and model in Providers. For local chat, choose Ollama with a downloaded model.',
+      );
+    await this.budget(provider, 'enhancement', 0, text.length + prompt.length, settings.maxOutput, settings);
+    const result = await enhancementAdapters[provider].enhance(
+      text,
+      settings,
+      provider === 'ollama' ? '' : await this.vault.get(provider),
+      signal,
+      prompt,
+      history,
+      partial,
+    );
+    signal.throwIfAborted();
+    await this.usage(provider, 'enhancement', settings, 0, result.inputTokens, result.outputTokens);
+    return result.text;
   }
   async pasteLast(): Promise<string> {
     if (this.machine.active) return 'Finish recording before pasting.';

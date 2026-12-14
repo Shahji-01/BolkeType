@@ -1,6 +1,22 @@
-# GupShup Likho 0.5.1 — Windows preview
+# GupShup Likho 0.7.0 — Windows preview
 
 Built and tested on 14 December 2026. See the [release notes](docs/RELEASE_NOTES.md) to run the unsigned installer or unpacked app. The [OpenSpec change](openspec/changes/build-gupshup-likho/proposal.md) remains active until the remaining [acceptance tasks](openspec/changes/build-gupshup-likho/tasks.md) have evidence.
+
+## Byte in 0.7.0
+
+The packaged app brought VS Code, WhatsApp and Chrome to the foreground. WhatsApp later lost focus. English, Hindi and Hinglish text prompts received English answers with speech playback. A synthetic “Hey Byte, what time is it?” clip triggered a local time reply. The screen test declined capture first, then used only a sample screenshot and received a matching description from the local model.
+
+Strict OpenSpec validation passed for all five changes. The 91 TypeScript tests, 12 Python tests, ESLint and Ruff passed. Packaged checks passed across runs, including a separate Chrome and VS Code insertion run after foreground-related failures. Changing focus during dictation can still trigger manual paste. A local Ollama test found 208 Start entries, created and moved a test file, streamed a reply, recalled a saved preference and conversation after restart and erased the cache. The website passed at 320, 390, 768, 1024 and 1440 pixels with installer checksum verification.
+
+See [Byte](docs/BYTE.md) for local memory, wake listening, speech controls and desktop tasks. A 100-run CUDA benchmark repeated the same 8.74-second synthetic English sample. Median latency was 2.24 seconds with zero word errors. This does not establish human microphone accuracy or long-session stability.
+
+Public release still needs a trusted signing certificate and GitHub access. The manual signed release workflow defaults to a draft. Clean installation, upgrade, live provider delivery and independent review remain separate acceptance checks.
+
+## Earlier checks in 0.6.0
+
+See the [Byte guide](docs/BYTE.md) for setup. All 73 TypeScript tests, 12 Python tests, ESLint, Ruff and five strict OpenSpec validations passed. Eight packaged checks passed across runs. Two pointer and hold checks needed retries. Coverage includes shortcut capture, Windows voice enumeration, contact setup, editing and discarding a WhatsApp draft, an email template and synthetic speech through Whisper Small on CUDA. Assistant speech stayed out of the target editor and dictation history.
+
+The packaged app passed caption placement, dismissal and focus tests. Synthetic speech reached the VS Code confirmation through Chat. Launch tests cancelled at approval or used mocks. Delivery tests used mocks. Live messaging and human Hindi and Hinglish audio remain unverified. Local Gemma 3 4B answered English, Hindi and Hinglish questions with Piper playback in the packaged app. A synthetic Hindi microphone test completed with transcription errors. The optional model download and Chrome and VS Code insertion checks were skipped. The site passed responsive checks and its installer matched the unsigned 690,860,954-byte release by SHA-256.
 
 ## Shortcut capture
 
@@ -20,7 +36,7 @@ The 0.3.0 unpacked app passed six offline Playwright checks, including Whisper S
 
 A seventh packaged check verified downloading Tiny and confirming its removal. The original download timed out and a first retry failed. The test passed on retry with process-only HF_HUB_DISABLE_XET=1, HF_HUB_DOWNLOAD_TIMEOUT=60 and HF_HUB_ETAG_TIMEOUT=30. The installed app keeps the default network settings.
 
-The unsigned installer is 690,818,499 bytes. The rebuilt site passed at five viewport sizes and the download copy matched the release SHA-256. The installer itself has not been installed or tested on a fresh PC.
+The earlier unsigned installer was 690,818,499 bytes. The rebuilt site passed at five viewport sizes and the download copy matched the release SHA-256. The installer itself has not been installed or tested on a fresh PC.
 
 ## Design update for 0.2.0
 

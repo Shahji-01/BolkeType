@@ -1,6 +1,20 @@
-# GupShup Likho 0.5.1
+# GupShup Likho 0.7.0
 
 Windows x64 preview built on 14 December 2026. The per-user NSIS installer is unsigned. The packaged app includes Electron, Python, faster-whisper and NVIDIA cuBLAS. Model files are a separate download.
+
+## Byte assistant in 0.7.0
+
+Byte can now discover installed Windows apps, report whether supported windows came to the front, control media playback and work with files in Documents. Try “Open VS Code”, “Search Google for Python tutorials”, or “Open WhatsApp”. Automatic mode skips approval for recognized launches and searches. Every outgoing draft or message still gets a separate review.
+
+Local Ollama answers stream into the conversation. Hands-free listening, saved preferences, automatic update checks and one-time screen descriptions are optional. The local Windows installer does not bundle Ollama, Kokoro or any model weights.
+
+## Release procedure
+
+Use `npm run dist:win` after packaging the engine. This creates local artifacts without publishing. Run `npm run site:build` and `npm run site:test` to verify the local installer links.
+
+For a signed build, configure the GitHub environment `windows-signing` with `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD`. Run **Signed Windows release** with publication disabled to create a draft. Verify its signature, checksum, clean install, upgrade and rollback in a disposable Windows environment. Keep the draft private pending review. Configure Pages for GitHub Actions before deploying. The publish option creates a new release, so do not use it with an existing tag or draft for that version.
+
+The [Byte guide](BYTE.md) covers separate voice shortcuts, editable message and email drafts, explicit approval, reminders and supported commands. Direct delivery is opt-in and requires compatible accounts. The update keeps your dictation and privacy settings.
 
 ## Shortcut controls in 0.5.1
 
@@ -39,8 +53,8 @@ Byte uses a transparent shell with animated pixels. The waveform follows the mic
 
 ## Getting started
 
-1. From the project root, run `Get-FileHash .\release\0.5.1\GupShup-Likho-Setup-0.5.1.exe` in PowerShell. Compare the SHA-256 digest with the adjacent `.sha256` file to check file integrity. The digest does not authenticate the publisher.
-2. Run `release\0.5.1\GupShup-Likho-Setup-0.5.1.exe`. To try the app without installing it, keep the unpacked directory together and open `release\0.5.1\win-unpacked\GupShup Likho.exe`.
+1. From the project root, run `Get-FileHash .\release\0.7.0\GupShup-Likho-Setup-0.7.0.exe` in PowerShell. Compare the SHA-256 digest with the adjacent `.sha256` file to check file integrity. The digest does not authenticate the publisher.
+2. Run `release\0.7.0\GupShup-Likho-Setup-0.7.0.exe`. To try the app without installing it, keep the unpacked directory together and open `release\0.7.0\win-unpacked\GupShup Likho.exe`.
 3. Select and test a microphone. Choose **Download model** for Whisper Small with an internet connection. After download, local dictation works offline. No API key is required.
 4. Focus a text field. Hold **Ctrl+Shift+Space**, speak after the start cue, then release the keys. **Escape** cancels a recording. The app transcribes after recording stops.
 5. Review the result. Focus the destination and press **Ctrl+Alt+Shift+V** to insert it, or use Copy. Enable it under **Settings → Shortcuts & insertion → After transcription** for automatic insertion. **Ctrl+Shift+L** opens the app. Quit from the tray to stop the service.

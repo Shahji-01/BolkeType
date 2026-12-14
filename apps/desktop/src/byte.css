@@ -343,3 +343,70 @@ html.byte-window .byte-control:active {
 .byte-badge.retry {
   color: #ffbe8b;
 }
+.byte-caption {
+  height: 100%;
+  padding: 0 17px;
+  display: flex;
+  align-items: center;
+  color: #f6f8ff;
+  font:
+    500 15px/22px 'Inter Variable',
+    'Nirmala UI',
+    sans-serif;
+}
+.byte-caption[data-left='true'] {
+  justify-content: flex-end;
+}
+.byte-caption div {
+  position: relative;
+  max-width: 100%;
+  padding: 13px 17px;
+  background: linear-gradient(155deg, #242d49, #13192e);
+  border: 1px solid #596686;
+  border-radius: 19px;
+  box-shadow:
+    0 4px 12px #05081e38,
+    inset 0 1px #ffffff14;
+}
+.byte-caption div:after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 7px);
+  left: -8px;
+  width: 13px;
+  height: 13px;
+  border: solid #596686;
+  border-width: 0 0 1px 1px;
+  background: #202842;
+  transform: rotate(45deg);
+}
+.byte-caption[data-left='true'] div:after {
+  left: auto;
+  right: -8px;
+  transform: rotate(225deg);
+  background: #171e34;
+}
+.byte-caption p {
+  overflow: hidden;
+  max-height: 110px;
+  overflow-wrap: anywhere;
+}
+.byte-caption i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: #7eeeff;
+  border-radius: 50%;
+  margin: 0 1px 2px 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .byte-caption div {
+    animation: caption-in 0.17s ease-out;
+  }
+  @keyframes caption-in {
+    from {
+      opacity: 0;
+      transform: translateY(5px) scale(0.97);
+    }
+  }
+}

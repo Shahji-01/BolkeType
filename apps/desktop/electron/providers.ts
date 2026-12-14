@@ -15,7 +15,15 @@ export interface SpeechProvider {
   transcribe(audio: Buffer, settings: Settings, key: string, signal: AbortSignal): Promise<SpeechResult>;
 }
 export interface EnhancementProvider {
-  enhance(text: string, settings: Settings, key: string, signal: AbortSignal): Promise<EnhancementResult>;
+  enhance(
+    text: string,
+    settings: Settings,
+    key: string,
+    signal: AbortSignal,
+    assistantPrompt?: string,
+    history?: string[],
+    partial?: (text: string) => void,
+  ): Promise<EnhancementResult>;
 }
 const bases = {
   openai: 'https://api.openai.com/v1',
@@ -43,11 +51,44 @@ interface ProviderReply {
   models?: { name: string }[];
 }
 
+export async function readOllamaStream(
+  response: Response,
+  partial: (text: string) => void,
+): Promise<ProviderReply> {
+  if (!response.body) throw Error('Ollama returned no response.');
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = '',
+    answer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      pending += (value || '') + (done ? '\n' : '');
+      if (pending.length > 1000000) throw Error('Ollama reply was too large.');
+      const lines = pending.split('\n');
+      pending = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const row = JSON.parse(line);
+        if (row.error) throw Error('Ollama generation failed.');
+        if (typeof row.message?.content === 'string' && row.message.content) {
+          answer += row.message.content;
+          if (answer.length > 100000) throw Error('Ollama reply was too large.');
+          partial(answer);
+        }
+        if (row.done) return { ...row, message: { content: answer } };
+      }
+      if (done) throw Error('Ollama stopped before finishing its answer.');
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
 async function request(
   url: string,
   init: RequestInit,
   signal: AbortSignal,
   timeout: number,
+  partial?: (text: string) => void,
 ): Promise<ProviderReply> {
   for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
@@ -77,7 +118,7 @@ async function request(
       throw new Error(
         `Provider returned HTTP ${response.status}. Check credentials, model and account limits.`,
       );
-    return response.json();
+    return partial ? readOllamaStream(response, partial) : response.json();
   }
   throw new Error('Provider is temporarily unavailable.');
 }
@@ -154,9 +195,12 @@ class TextAdapter implements EnhancementProvider {
     settings: Settings,
     key: string,
     signal: AbortSignal,
+    assistantPrompt?: string,
+    history?: string[],
+    partial?: (text: string) => void,
   ): Promise<EnhancementResult> {
     const model = selectedModel(settings, 'enhancement', this.id);
-    const prompt = systemPrompt(settings.mode, settings.modeConfigs[settings.mode].prompt);
+    const prompt = assistantPrompt ?? systemPrompt(settings.mode, settings.modeConfigs[settings.mode].prompt);
     const messages = [
       { role: 'system', content: prompt },
       { role: 'user', content: text },
@@ -180,7 +224,25 @@ class TextAdapter implements EnhancementProvider {
         throw new Error('Ollama did not confirm a local model. Select a downloaded model.');
       }
       url = 'http://127.0.0.1:11434/api/chat';
-      body = { model, messages, stream: false, options: { num_predict: settings.maxOutput, temperature: 0 } };
+      if (history) {
+        messages.splice(
+          1,
+          0,
+          ...history.map((content, i) => ({ role: i % 2 ? 'assistant' : 'user', content })),
+        );
+      }
+      body = {
+        model,
+        messages,
+        stream: !!partial,
+        options: history
+          ? {
+              num_predict: Math.min(settings.maxOutput, settings.byteSpeak ? 192 : 768),
+              temperature: 0.5,
+              repeat_penalty: 1.08,
+            }
+          : { num_predict: settings.maxOutput, temperature: 0 },
+      };
     } else if (this.id === 'anthropic') {
       url = 'https://api.anthropic.com/v1/messages';
       headers = { ...headers, 'x-api-key': key, 'anthropic-version': '2023-06-01' };
@@ -211,6 +273,7 @@ class TextAdapter implements EnhancementProvider {
       { method: 'POST', headers, body: JSON.stringify(body) },
       signal,
       settings.timeoutSeconds,
+      this.id === 'ollama' ? partial : undefined,
     );
     let output: unknown;
     let inputTokens: number;

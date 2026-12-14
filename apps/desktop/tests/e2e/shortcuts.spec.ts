@@ -35,7 +35,7 @@ test('record keys in setup and settings without firing global actions', async ()
     await expect.poll(registered).toBe(true);
     await button('Settings').click();
     await button('Shortcuts & insertion').click();
-    await expect(page.locator('.shortcut-picker')).toHaveCount(4);
+    await expect(page.locator('.shortcut-picker')).toHaveCount(6);
     await button(primary).click();
     await expect.poll(registered).toBe(false);
     await page.keyboard.press('a');
@@ -53,6 +53,8 @@ test('record keys in setup and settings without firing global actions', async ()
     await button('Clear extra push-to-talk shortcut').click();
     await expect(button(extra)).toContainText('Set shortcut');
     await capture(extra, 'F9');
+    await capture('Byte Chat', 'F6');
+    await capture('Byte Actions', 'F7');
     await capture('Open main window', 'F10');
     await capture('Paste last result', 'F11');
     await page.screenshot({ path: 'test-results/shortcut-controls.png' });
@@ -67,6 +69,8 @@ test('record keys in setup and settings without firing global actions', async ()
       pushShortcut: 'Control+Shift+F9',
       openShortcut: 'Control+Shift+F10',
       pasteShortcut: 'Control+Shift+F11',
+      chatShortcut: 'Control+Shift+F6',
+      actionShortcut: 'Control+Shift+F7',
     });
   } finally {
     await app.close();

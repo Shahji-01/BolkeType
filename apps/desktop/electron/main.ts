@@ -1,3 +1,7 @@
+import { Speaker, voices } from './speaker';
+import { installedApps } from './tasks';
+import { checkUpdates } from './updates';
+import { Assistant } from './assistant';
 import {
   app,
   BrowserWindow,
@@ -33,6 +37,47 @@ let overlay: BrowserWindow;
 let byte: ByteWindow;
 let tray: Tray;
 let controller: Controller;
+let assistant: Assistant;
+let speaking = false;
+let locked = false,
+  wakeBusy = false,
+  spokenPrefix = '',
+  streamMuted = false;
+function partial(text: string) {
+  if (quitting || locked) return;
+  main.webContents.send('gupshup:event', { type: 'assistant.partial', text });
+  if (!text || streamMuted || spokenPrefix || !controller.settings.byteSpeak) return;
+  const sentence = text.match(/^.{16,360}?[.!?।](?=\s)/s)?.[0];
+  if (sentence) {
+    spokenPrefix = sentence;
+    speaker.enqueue(sentence, controller.settings);
+  }
+}
+const speaker = new Speaker(
+  (active) => {
+    speaking = active;
+    if (!quitting) {
+      main.webContents.send('gupshup:event', { type: 'assistant.speaking', active });
+      if (!active) {
+        byte.send({ type: 'assistant.speaking', active });
+        byte.finishCaption();
+      }
+      updateEscape();
+    }
+  },
+  (duration, text) => {
+    byte.send({ type: 'assistant.speaking', active: true });
+    if (byte.preferences.visible && !byte.matchesCaption(text)) byte.showCaption(text, true);
+    byte.startCaption(duration);
+    updateEscape();
+  },
+);
+function stopSpeech() {
+  streamMuted = !!assistant?.busy;
+  spokenPrefix = '';
+  byte?.clearCaption();
+  speaker.stop();
+}
 let quitting = false;
 let push: PushShortcut;
 let overlayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -44,10 +89,18 @@ function dismissOverlay() {
 }
 function updateEscape() {
   if (quitting) return;
-  if (controller.machine.active || (controller.machine.state === 'FAILED' && overlay.isVisible())) {
+  if (
+    speaking ||
+    byte?.showingCaption ||
+    controller.machine.active ||
+    (controller.machine.state === 'FAILED' && overlay.isVisible())
+  ) {
     if (!globalShortcut.isRegistered('Escape'))
       globalShortcut.register('Escape', () => {
-        if (controller.machine.active) controller.cancel();
+        if (controller.machine.active) {
+          controller.cancel();
+          stopSpeech();
+        } else if (speaking || byte?.showingCaption) stopSpeech();
         else if (overlay.isVisible()) dismissOverlay();
       });
   } else globalShortcut.unregister('Escape');
@@ -68,6 +121,7 @@ function show() {
 function syncOverlay() {
   if (quitting || !overlay || overlay.isDestroyed()) return;
   if (
+    (controller.snapshot.assistant && controller.snapshot.state === 'COMPLETED') ||
     byte?.preferences.visible ||
     main.isFocused() ||
     ['IDLE', 'CANCELLED'].includes(controller.machine.state)
@@ -84,6 +138,18 @@ function emit(event: AppEvent) {
     log?.write('dictation_state', { state: event.snapshot.state, duration: event.snapshot.duration });
     clearTimeout(overlayTimer);
     const state = event.snapshot.state;
+    if (state === 'INITIALIZING') {
+      stopSpeech();
+      streamMuted = false;
+    }
+    if (state === 'FAILED' || state === 'CANCELLED') {
+      stopSpeech();
+      partial('');
+    }
+    if (event.snapshot.assistant && state === 'FAILED') {
+      show();
+      emit({ type: 'navigate', page: 'Byte' });
+    }
     syncOverlay();
     if (!quitting && controller.settings.soundEffects && lastSoundState !== state)
       main.webContents.send('gupshup:event', { type: 'sound', state });
@@ -103,6 +169,7 @@ function emit(event: AppEvent) {
     updateTray();
     if (
       event.snapshot.state === 'COMPLETED' &&
+      !event.snapshot.assistant &&
       controller.settings.notifications &&
       !byte.preferences.visible &&
       !main.isVisible()
@@ -174,6 +241,19 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
     const keys = pushKeys(settings.pushShortcut);
     bindings.push([settings.pushShortcut, () => void push.press(keys)]);
   }
+  for (const [key, mode] of [
+    [settings.chatShortcut, 'chat'],
+    [settings.actionShortcut, 'actions'],
+  ] as const) {
+    if (!key) continue;
+    const keys = pushKeys(key);
+    bindings.push([
+      key,
+      () => {
+        if (!assistant.busy && !capturingShortcut) void push.press(keys, mode);
+      },
+    ]);
+  }
   const canonical = (s: string) =>
     s
       .toLowerCase()
@@ -193,9 +273,11 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
     previous.openShortcut,
     previous.pasteShortcut,
     previous.pushShortcut,
+    previous.chatShortcut,
+    previous.actionShortcut,
   ];
   const unavailable: string[] = [];
-  for (const [i, [key, callback]] of bindings.entries()) {
+  for (const [key, callback] of bindings) {
     let ok = false;
     try {
       ok =
@@ -206,7 +288,7 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
       /* Electron also rejects malformed accelerators. */
     }
     if (!ok) {
-      if (old && old[i] !== key) throw new Error('Shortcut unavailable: ' + key);
+      if (old && !old.includes(key)) throw new Error('Shortcut unavailable: ' + key);
       unavailable.push(key);
     }
   }
@@ -295,14 +377,68 @@ async function setup() {
   log = new SafeLog(path.join(app.getPath('userData'), 'logs'));
   log.write('application_start');
   const vault = new Vault(path.join(app.getPath('userData'), 'credentials'));
-  controller = new Controller(service, vault, emit);
+  controller = new Controller(service, vault, emit, (mode, text, signal, pid) =>
+    assistant.run(mode, text, signal, pid),
+  );
+  assistant = new Assistant(
+    controller,
+    (reply, focus) => {
+      if (quitting) return;
+      const bubble = byte.preferences.visible && !reply.draft;
+      if (focus && !bubble) {
+        show();
+        emit({ type: 'navigate', page: 'Byte' });
+      }
+      main.webContents.send('gupshup:event', { type: 'assistant.reply', reply });
+      if (!controller.machine.active || controller.snapshot.assistant) {
+        const continuation = spokenPrefix && reply.answer.startsWith(spokenPrefix);
+        const remaining = continuation ? reply.answer.slice(spokenPrefix.length, 1400).trim() : reply.answer;
+        spokenPrefix = '';
+        if (streamMuted) {
+          streamMuted = false;
+          return;
+        }
+        if (!continuation) {
+          byte.clearCaption();
+          speaker.stop();
+        }
+        if (bubble && !continuation) {
+          byte.showCaption(reply.answer, controller.settings.byteSpeak);
+          updateEscape();
+        }
+        if (remaining) speaker.enqueue(remaining, controller.settings);
+        const mood = /thank|love|शुक्रिया|धन्यवाद/i.test(reply.question)
+          ? 'heart'
+          : /hello|namaste|hey/i.test(reply.question)
+            ? 'wink'
+            : 'landed';
+        byte.send({ type: 'assistant.reaction', mood });
+      }
+    },
+    partial,
+  );
   push = new PushShortcut(controller, service);
   const stopOnLock = () => {
-    if (controller.snapshot.hold) controller.cancel();
+    locked = true;
+    main.webContents.send('gupshup:event', { type: 'assistant.lock', locked });
+    assistant.cancel();
+    main.webContents.send('gupshup:event', { type: 'assistant.partial', text: '' });
+    stopSpeech();
+    if (controller.machine.active) controller.cancel();
     push.stop();
   };
   powerMonitor.on('suspend', stopOnLock);
   powerMonitor.on('lock-screen', stopOnLock);
+  powerMonitor.on('unlock-screen', () => {
+    locked = false;
+    main.webContents.send('gupshup:event', { type: 'assistant.lock', locked });
+  });
+  powerMonitor.on('resume', () => {
+    if (powerMonitor.getSystemIdleState(1) !== 'locked') {
+      locked = false;
+      main.webContents.send('gupshup:event', { type: 'assistant.lock', locked });
+    }
+  });
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
     callback(
       contents === main?.webContents &&
@@ -326,19 +462,24 @@ async function setup() {
     devUrl ? devUrl + '/#byte' : pathToFileURL(rendererFile).href + '#byte',
     (settings) => {
       show();
-      emit({ type: 'navigate', page: settings ? 'Settings' : 'Home' });
+      emit({ type: 'navigate', page: settings === 'assistant' ? 'Byte' : settings ? 'Settings' : 'Home' });
     },
     (event) => {
       emit(event);
       if (byte.preferences.visible || controller.machine.active) syncOverlay();
       updateTray();
     },
+    updateEscape,
   );
   tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.setToolTip('GupShup Likho');
   tray.on('double-click', show);
   let initialized = controller.initialize().then(() => {
     log.write('service_ready');
+    if (controller.settings.autoUpdate) void checkUpdates();
+    setInterval(() => {
+      if (controller.settings.autoUpdate) void checkUpdates();
+    }, 12 * 3600000).unref();
     byte.sync();
     restoreBindings();
     updateTray();
@@ -347,6 +488,16 @@ async function setup() {
   void initialized.catch(() => undefined);
   ipcMain.handle('gupshup:request', async (event, action: string, payload: unknown) => {
     try {
+      if (event.sender === byte.bubble?.webContents) {
+        if (
+          action !== 'caption.ready' ||
+          event.senderFrame !== event.sender.mainFrame ||
+          !trusted(event.sender.mainFrame.url)
+        )
+          throw Error('Unavailable in caption');
+        byte.captionReady();
+        return { ok: true };
+      }
       if (event.sender === byte.window?.webContents) {
         if (
           !event.senderFrame ||
@@ -430,6 +581,57 @@ async function setup() {
       await initialized;
       let value: unknown;
       switch (action) {
+        case 'updates.check':
+          value = await checkUpdates();
+          break;
+        case 'assistant.apps':
+          value = (await installedApps(AbortSignal.timeout(15000))).map((a) => a.Name);
+          break;
+        case 'assistant.listen': {
+          const s = controller.settings;
+          const idle = () =>
+            !locked &&
+            !quitting &&
+            !speaking &&
+            !assistant.busy &&
+            !controller.machine.active &&
+            s === controller.settings &&
+            s.byteWake &&
+            s.localOnly &&
+            s.speechProvider === 'local';
+          if (!idle() || wakeBusy) break;
+          wakeBusy = true;
+          try {
+            const { audio } = operations['assistant.listen'].parse(data);
+            const heard = await service.call<{ text: string }>('transcribe', {
+              audio: Buffer.from(audio).toString('base64'),
+              options: {
+                localModel: s.localModel,
+                device: s.device,
+                language: 'auto',
+                beamSize: 1,
+                vad: true,
+              },
+            });
+            if (!idle()) break;
+            const match = heard.text
+              .trim()
+              .match(/^(?:hey[,\s]+(?:byte|bite)|हे[,\s]+बाइट)(?:[ ,.!?।]+|$)(.*)$/i);
+            if (!match) break;
+            streamMuted = false;
+            try {
+              await assistant.run('chat', match[1] || 'Hello Byte');
+            } catch (error) {
+              stopSpeech();
+              partial('');
+              throw error;
+            }
+            value = true;
+          } finally {
+            wakeBusy = false;
+          }
+          break;
+        }
         case 'init':
           value = {
             settings: controller.settings,
@@ -446,6 +648,53 @@ async function setup() {
             diagnostics: log.recent,
           };
           break;
+        case 'assistant.press': {
+          if (assistant.busy || controller.machine.active) throw Error('Finish the current request first.');
+          controller.press('button', operations['assistant.press'].parse(data).mode);
+          break;
+        }
+        case 'assistant.reminders':
+          value = assistant.list();
+          break;
+        case 'assistant.remove':
+          value = assistant.remove(operations['assistant.remove'].parse(data).id);
+          break;
+        case 'assistant.voices':
+          value = await voices();
+          break;
+        case 'assistant.stop':
+          stopSpeech();
+          break;
+        case 'assistant.ask': {
+          if (controller.machine.active) throw Error('Finish recording first.');
+          const { mode, text } = operations['assistant.ask'].parse(data);
+          stopSpeech();
+          streamMuted = false;
+          try {
+            await assistant.run(mode, text);
+          } catch (error) {
+            stopSpeech();
+            partial('');
+            throw error;
+          }
+          break;
+        }
+        case 'assistant.clear':
+          assistant.clear();
+          stopSpeech();
+          break;
+        case 'assistant.token':
+          await vault.set('whatsapp', operations['assistant.token'].parse(data).key);
+          break;
+        case 'assistant.hasToken':
+          value = await vault.has('whatsapp');
+          break;
+        case 'assistant.send':
+          value = await assistant.draft(operations['assistant.send'].parse(data), true);
+          break;
+        case 'assistant.draft':
+          value = await assistant.draft(operations['assistant.draft'].parse(data));
+          break;
         case 'shortcut.capture': {
           if (!(data as { active: boolean }).active) endShortcutCapture();
           else {
@@ -457,11 +706,14 @@ async function setup() {
           break;
         }
         case 'settings.save': {
+          if (assistant.busy) throw Error('Finish the Byte request before saving settings.');
           endShortcutCapture();
           if (controller.machine.active)
             throw new Error('Finish or cancel dictation before changing settings.');
           const next = data as Settings;
           const changed =
+            next.chatShortcut !== controller.settings.chatShortcut ||
+            next.actionShortcut !== controller.settings.actionShortcut ||
             next.shortcutMode !== controller.settings.shortcutMode ||
             next.pushShortcut !== controller.settings.pushShortcut ||
             next.shortcut !== controller.settings.shortcut ||
@@ -475,6 +727,9 @@ async function setup() {
             throw error;
           }
           if (!changed && shortcutError) restoreBindings();
+          if (!next.byteSpeak) stopSpeech();
+          if (!next.byteRemember && controller.settings.byteRemember) assistant.clear();
+          if (next.autoUpdate && !controller.settings.autoUpdate) void checkUpdates();
           controller.settings = next;
           if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: next.autoStart });
           updateTray();
@@ -605,6 +860,8 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   quitting = true;
   clearTimeout(overlayTimer);
+  stopSpeech();
+  assistant?.dispose();
   byte?.dispose();
   push?.stop();
   controller?.cancel();

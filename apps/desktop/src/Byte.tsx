@@ -127,7 +127,9 @@ export function ByteArt({
         </g>
         {mood === 'done' && (
           <>
-            <Pixel name="grin" x={16} y={18} />
+            <g className="byte-mouth">
+              <Pixel name="grin" x={16} y={18} />
+            </g>
             <Pixel name="star" x={26} y={6} scale={0.83} />
           </>
         )}
@@ -193,6 +195,7 @@ const badges: Partial<Record<State, string>> = {
   FAILED: 'Failed',
 };
 export function Byte() {
+  const [speaking, setSpeaking] = useState(false);
   const [badge, setBadge] = useState('');
   const [seconds, setSeconds] = useState(0);
   const [mood, setMood] = useState<Mood>('idle');
@@ -244,6 +247,11 @@ export function Byte() {
     motion.current = animator;
     const release = () => end();
     const off = window.gupshup.subscribe((e) => {
+      if (e.type === 'assistant.speaking') setSpeaking(e.active);
+      if (e.type === 'assistant.reaction') {
+        setMood('idle');
+        cue(e.mood, 1700);
+      }
       if (e.type === 'level') {
         setLevel(e.level);
         setSeconds(Math.floor(e.duration || 0));
@@ -360,10 +368,10 @@ export function Byte() {
       }}
     >
       <span className="byte-shadow" />
-      <span className="byte-rig">
-        <ByteArt mood={mood} level={level} reaction={reaction} />
+      <span className="byte-rig" data-speaking={speaking}>
+        <ByteArt mood={speaking ? 'done' : mood} level={level} reaction={reaction} />
       </span>
-      {(badge || mood === 'listening') && (
+      {!speaking && (badge || mood === 'listening') && (
         <span className={'byte-badge ' + mood}>
           {mood === 'listening' ? (
             <>

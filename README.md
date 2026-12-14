@@ -8,7 +8,7 @@ This repository uses [OpenSpec](https://openspec.dev/) to track the [desktop bui
 
 ## Try the Windows build
 
-Open `release/0.5.1/win-unpacked/GupShup Likho.exe` to try the app. Quit any earlier version from the tray first. Read the [release notes](docs/RELEASE_NOTES.md) for first-run instructions, verification and known limits.
+Open `release/0.7.0/win-unpacked/GupShup Likho.exe` to try the app. Quit any earlier version from the tray first. Read the [release notes](docs/RELEASE_NOTES.md) for first-run instructions, verification and known limits.
 
 In **Settings → Shortcuts & insertion**, click the shortcut you want to change, press the combination together, release it and choose **Save settings**. Press **Esc** to cancel or use **×** to clear the optional extra push-to-talk shortcut. Setup uses the same controls.
 
@@ -21,6 +21,10 @@ Hover for a wink or tap for hearts. To make an offline demo, run `node scripts/b
 ![GupShup Likho home screen](docs/home-light.png)
 
 The screenshot uses sample dictations.
+
+## Talk to Byte
+
+Choose **Byte** in the sidebar or right-click the companion and choose **Talk to Byte**. Hold **Ctrl+Shift+B** for Chat or **Ctrl+Shift+A** for Actions. Release to process. Set different combinations in **Settings → Byte** and save. See the [Byte guide](docs/BYTE.md) for voice, model setup, action examples and delivery options.
 
 ## Landing page
 
@@ -58,7 +62,7 @@ npm.cmd run spec -- validate --all --strict
 npm.cmd run dist:win
 ```
 
-The NSIS installer is written to `release/0.5.1/GupShup-Likho-Setup-0.5.1.exe`. The installer includes Python and the tested NVIDIA cuBLAS libraries. If CUDA cannot load, Whisper retries on CPU. Whisper model weights are downloaded separately. The build is unsigned. User data lives in the Windows user's application data folder and survives upgrades/uninstall.
+The NSIS installer is written to `release/0.7.0/GupShup-Likho-Setup-0.7.0.exe`. The installer includes Python and the tested NVIDIA cuBLAS libraries. If CUDA cannot load, Whisper retries on CPU. Whisper model weights are downloaded separately. The build is unsigned. User data lives in the Windows user's application data folder and survives upgrades/uninstall.
 
 ## Privacy and scope
 

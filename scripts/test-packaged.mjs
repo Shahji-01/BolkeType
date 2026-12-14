@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-const exe = path.resolve('release/0.5.1/win-unpacked/GupShup Likho.exe');
+const exe = path.resolve('release/0.7.0/win-unpacked/GupShup Likho.exe');
 if (process.argv.includes('--download-model')) {
   process.env.GUPSHUP_MODEL_TEST = '1';
   process.argv.splice(process.argv.indexOf('--download-model'), 1);

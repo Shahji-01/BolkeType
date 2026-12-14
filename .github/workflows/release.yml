@@ -1,0 +1,88 @@
+name: Signed Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release and deploy the site after verification
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    environment: windows-signing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m venv .venv
+      - run: .\.venv\Scripts\python.exe -m pip install -r services/ai-engine/requirements-lock.txt
+      - run: npm run spec -- validate --all --strict
+      - run: npm run lint
+      - run: npm test
+      - run: .\.venv\Scripts\python.exe -m pytest services/ai-engine/tests -q
+      - run: npm audit --omit=dev
+      - run: .\.venv\Scripts\python.exe scripts/package-engine.py
+      - run: npm run dist:win -- --config.forceCodeSigning=true
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      - name: Verify Windows signature and build downloads
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = "release/$version/GupShup-Likho-Setup-$version.exe"
+          if ((Get-AuthenticodeSignature -FilePath $exe).Status -ne 'Valid') { throw 'Invalid signing certificate' }
+          npm run site:build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run site:test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/prepare-pages.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            release/*/GupShup-Likho-Setup-*.exe*
+            !release/website/**
+            release/*/latest.yml
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: release/pages
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: artifacts
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          flags=()
+          if [ "$PUBLISH" != true ]; then flags+=(--draft); fi
+          gh release create "v$version" --target "$GITHUB_SHA" --generate-notes "${flags[@]}" artifacts/"$version"/*
+  deploy:
+    if: inputs.publish
+    needs: release
+    environment: github-pages
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4

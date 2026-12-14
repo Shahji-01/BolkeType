@@ -5,6 +5,8 @@ import type { Settings } from '../../../packages/shared/contracts';
 const names = {
   shortcut: 'Main dictation shortcut',
   pushShortcut: 'Extra push-to-talk shortcut (optional)',
+  chatShortcut: 'Byte Chat',
+  actionShortcut: 'Byte Actions',
   openShortcut: 'Open main window',
   pasteShortcut: 'Paste last result',
 };
@@ -68,7 +70,7 @@ export function ShortcutField({
   const [error, setError] = useState('');
   const capturing = useRef(false);
   const pending = useRef<{ key: string; value: string } | undefined>(undefined);
-  const optional = binding === 'pushShortcut';
+  const optional = ['pushShortcut', 'chatShortcut', 'actionShortcut'].includes(binding);
   const hold = optional || (binding === 'shortcut' && draft.shortcutMode === 'hold');
   const label = names[binding];
   const value = draft[binding];
@@ -177,7 +179,7 @@ export function ShortcutField({
           <button
             type="button"
             className="shortcut-clear"
-            aria-label="Clear extra push-to-talk shortcut"
+            aria-label={binding === 'pushShortcut' ? 'Clear extra push-to-talk shortcut' : 'Clear ' + label}
             title="Clear shortcut"
             onClick={() => change('')}
           >

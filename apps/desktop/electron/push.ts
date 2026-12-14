@@ -1,3 +1,4 @@
+import type { AssistantMode } from '../../../packages/shared/contracts';
 import type { Controller } from './controller';
 import type { LocalService } from './service';
 
@@ -38,11 +39,11 @@ export class PushShortcut {
     this.held?.abort();
     this.held = undefined;
   }
-  async press(keys: number[]) {
+  async press(keys: number[], assistant?: AssistantMode) {
     if (this.held || this.controller.machine.active) return;
     const held = new AbortController();
     this.held = held;
-    const session = this.controller.press('shortcut');
+    const session = this.controller.press('shortcut', assistant);
     if (session === undefined) {
       this.stop();
       return;

@@ -37,6 +37,17 @@ export const rateSchema = z.object({
   input: z.number().min(0),
   output: z.number().min(0),
 });
+export type AssistantMode = 'chat' | 'actions';
+export const draftSchema = z
+  .object({
+    channel: z.enum(['email', 'whatsapp']),
+    to: z.string().trim().max(254),
+    subject: z.string().trim().max(160),
+    body: z.string().trim().max(4000),
+  })
+  .strict();
+export type MessageDraft = z.infer<typeof draftSchema>;
+export type ByteReply = { question: string; answer: string; draft?: MessageDraft; mode: AssistantMode };
 export const settingsSchema = z
   .object({
     onboarded: z.boolean(),
@@ -56,6 +67,23 @@ export const settingsSchema = z
     silenceStop: z.number().min(0).max(30),
     shortcutMode: z.enum(['hold', 'toggle']),
     soundEffects: z.boolean(),
+    chatShortcut: z.string().max(80),
+    actionShortcut: z.string().max(80),
+    outlookSend: z.boolean(),
+    whatsappId: z.string().regex(/^([0-9]{5,30})?$/),
+    whatsappVersion: z.string().regex(/^v[0-9]{1,3}\.0$/),
+    byteSpeak: z.boolean(),
+    byteSpeed: z.number().min(0.75).max(1.4).default(1),
+    bytePitch: z.number().min(-4).max(4).default(0),
+    byteRemember: z.boolean().default(false),
+    byteWake: z.boolean().default(false),
+    autoUpdate: z.boolean().default(false),
+    byteOllamaModel: z.string().trim().max(150).default(''),
+    byteVoice: z.string().max(200),
+    byteLanguage: z.enum(['auto', 'en', 'hi', 'hinglish']),
+    byteStyle: z.enum(['friendly', 'concise', 'teacher']),
+    bytePermission: z.enum(['automatic', 'ask', 'restricted']),
+    byteContacts: z.string().max(6000),
     pushShortcut: z.string().max(80),
     shortcut: z.string().min(3).max(80),
     openShortcut: z.string().min(3).max(80),
@@ -100,6 +128,23 @@ export const defaults: Settings = {
   shortcut: 'CommandOrControl+Shift+Space',
   shortcutMode: 'hold',
   soundEffects: true,
+  chatShortcut: 'Control+Shift+B',
+  actionShortcut: 'Control+Shift+A',
+  outlookSend: false,
+  whatsappId: '',
+  whatsappVersion: 'v23.0',
+  byteSpeak: true,
+  byteSpeed: 1,
+  bytePitch: 0,
+  byteRemember: false,
+  byteWake: false,
+  autoUpdate: false,
+  byteOllamaModel: '',
+  byteVoice: '',
+  byteLanguage: 'auto',
+  byteStyle: 'friendly',
+  bytePermission: 'ask',
+  byteContacts: '',
   pushShortcut: 'Control+Alt+Space',
   openShortcut: 'CommandOrControl+Shift+L',
   pasteShortcut: 'CommandOrControl+Alt+Shift+V',
@@ -163,6 +208,7 @@ export type State =
 export type HoldSource = 'shortcut' | 'button' | 'byte';
 export type BytePreferences = { visible: boolean; size: number };
 export interface Snapshot {
+  assistant?: AssistantMode;
   hold?: HoldSource;
   state: State;
   text: string;
@@ -209,6 +255,13 @@ export interface InitData {
   diagnostics: { time: string; event: string; state?: string; duration?: number }[];
 }
 export type AppEvent =
+  | { type: 'assistant.partial'; text: string }
+  | { type: 'assistant.reaction'; mood: 'heart' | 'wink' | 'landed' }
+  | { type: 'assistant.lock'; locked: boolean }
+  | { type: 'assistant.reply'; reply: ByteReply }
+  | { type: 'assistant.stop' }
+  | { type: 'assistant.speaking'; active: boolean }
+  | { type: 'byte.caption'; text: string; left: boolean; duration: number; start: number }
   | { type: 'byte.preferences'; value: BytePreferences }
   | { type: 'sound'; state: State }
   | { type: 'byte.state'; state: State; review?: boolean }
@@ -231,6 +284,22 @@ declare global {
 export const operations = {
   init: z.object({}),
   'settings.save': settingsSchema,
+  'assistant.ask': z
+    .object({ mode: z.enum(['chat', 'actions']), text: z.string().trim().min(1).max(12000) })
+    .strict(),
+  'assistant.clear': z.object({}),
+  'assistant.listen': z.object({ audio: z.instanceof(ArrayBuffer).refine((b) => b.byteLength <= 420000) }),
+  'assistant.apps': z.object({}),
+  'updates.check': z.object({}),
+  'assistant.draft': draftSchema,
+  'assistant.token': z.object({ key: z.string().trim().max(4096) }).strict(),
+  'assistant.hasToken': z.object({}),
+  'assistant.send': draftSchema,
+  'assistant.stop': z.object({}),
+  'assistant.reminders': z.object({}),
+  'assistant.remove': z.object({ id: z.string().uuid() }),
+  'assistant.voices': z.object({}),
+  'assistant.press': z.object({ mode: z.enum(['chat', 'actions']) }).strict(),
   'shortcut.capture': z.object({ active: z.boolean() }).strict(),
   'record.toggle': z.object({}),
   'byte.get': z.object({}),

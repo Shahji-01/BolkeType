@@ -1,7 +1,11 @@
 appId: com.gupshup.likho
+publish:
+  provider: github
+  owner: Shahji-01
+  repo: GupShup-Liko
 productName: GupShup Likho
 directories:
-  output: release/0.5.1
+  output: release/0.7.0
   buildResources: assets
 files:
   - dist/**/*
@@ -10,7 +14,7 @@ files:
   - package.json
   - '!node_modules/**/*'
 extraResources:
-  - from: runtime/0.5.1/gupshup-engine
+  - from: runtime/0.7.0/gupshup-engine
     to: ai-engine
 asar: true
 npmRebuild: false

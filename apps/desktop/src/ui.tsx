@@ -1,3 +1,4 @@
+import { AssistantPage, AssistantSettings } from './Assistant';
 import { ShortcutField } from './ShortcutField';
 import { ByteSettings } from './Byte';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -38,6 +39,8 @@ import {
   enhancementProviders,
   providerIds,
   type Dictation,
+  type ByteReply,
+  type AssistantMode,
   type Health,
   type InitData,
   type Mode,
@@ -206,20 +209,22 @@ function Empty({ children, icon = <AudioLines size={28} /> }: { children: ReactN
 }
 
 function HoldButton({
+  assistant,
   snapshot,
   shortcut,
   onError,
 }: {
   snapshot: Snapshot;
   shortcut: string;
+  assistant?: AssistantMode;
   onError: (message: string) => void;
 }) {
   const input = useRef<string>('');
-  const holding = snapshot.hold === 'button';
+  const holding = snapshot.hold === 'button' && snapshot.assistant === assistant;
   const start = (id: string) => {
     if (input.current || !inactive(snapshot)) return;
     input.current = id;
-    void api('record.press').catch((error) => {
+    void (assistant ? api('assistant.press', { mode: assistant }) : api('record.press')).catch((error) => {
       input.current = '';
       onError(error.message);
     });
@@ -243,7 +248,7 @@ function HoldButton({
   return (
     <button
       className="hold-button"
-      aria-label="Hold to talk"
+      aria-label={assistant ? 'Hold for Byte ' + assistant : 'Hold to talk'}
       aria-pressed={holding}
       title={
         shortcut
@@ -314,6 +319,11 @@ export function App() {
   useEffect(() => {
     workspace.current?.scrollTo(0, 0);
   }, [page, section, data?.settings.onboarded]);
+  const [replies, setReplies] = useState<ByteReply[]>([]);
+  const [partialReply, setPartial] = useState('');
+  const [locked, setLocked] = useState(false);
+  const [wakeStatus, setWakeStatus] = useState('');
+  const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState('');
   const [edited, setEdited] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -380,6 +390,13 @@ export function App() {
         setDuration(event.duration);
       }
       if (floating) return;
+      if (event.type === 'assistant.lock') setLocked(event.locked);
+      if (event.type === 'assistant.partial') setPartial(event.text);
+      if (event.type === 'assistant.reply') {
+        setPartial('');
+        setReplies((prev) => [...prev, event.reply]);
+      }
+      if (event.type === 'assistant.speaking') setSpeaking(event.active);
       if (event.type === 'sound') void playCue(event.state);
       if (event.type === 'record:start') {
         recordSession.current = event.session;
@@ -454,6 +471,63 @@ export function App() {
     setData((old) => (old ? { ...old, settings: saved } : old));
     if (data?.shortcutError) await refresh();
   };
+  const listen =
+    !!data?.settings.byteWake &&
+    data.settings.localOnly &&
+    data.settings.speechProvider === 'local' &&
+    !floating &&
+    !speaking &&
+    !locked &&
+    inactive(snapshot) &&
+    !partialReply;
+  useEffect(() => {
+    if (!listen || !data) {
+      setWakeStatus('');
+      return;
+    }
+    const reader = new Recorder();
+    const settings = { ...data.settings, silenceStop: 1 };
+    let stopped = false,
+      timer: ReturnType<typeof setTimeout>;
+    async function loop() {
+      if (stopped) return;
+      let heard = false,
+        ending = false;
+      const end = async () => {
+        if (ending || stopped) return;
+        ending = true;
+        try {
+          const clip = await reader.stop();
+          if (heard && !stopped && clip.duration > 0.4) {
+            setWakeStatus('Checking wake phrase…');
+            await api('assistant.listen', { audio: clip.audio });
+          }
+        } catch {
+          if (!stopped) setWakeStatus('Wake phrase unavailable. Check your local model.');
+        }
+        if (!stopped) timer = setTimeout(() => void loop(), heard ? 500 : 50);
+      };
+      try {
+        setWakeStatus('Listening for “Hey Byte”');
+        await reader.start(
+          settings,
+          (level, time) => {
+            if (level > 0.12) heard = true;
+            if (time >= 11.5) void end();
+          },
+          () => void end(),
+        );
+      } catch {
+        if (!stopped) setWakeStatus('Wake microphone unavailable');
+      }
+    }
+    timer = setTimeout(() => void loop(), 450);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      void reader.cancel();
+    };
+  }, [listen, data?.settings.microphone, data?.settings.noiseSuppression]);
   if (floating)
     return (
       <div className="floating">
@@ -550,6 +624,7 @@ export function App() {
     s.shortcutMode === 'hold' && !data.shortcutError?.includes(s.shortcut) ? s.shortcut : s.pushShortcut;
   const navigation = [
     { label: 'Home', icon: Home },
+    { label: 'Byte', icon: AudioLines },
     { label: 'History', icon: History },
     { label: 'Vocabulary', icon: BookOpen },
     { label: 'AI Modes', icon: SlidersHorizontal },
@@ -583,7 +658,11 @@ export function App() {
   const result = (snapshot.error || snapshot.warning || snapshot.text || !inactive(snapshot)) && (
     <section className="result panel" aria-live="polite">
       <div className="section-heading">
-        <h2>{stateLabels[snapshot.state]}</h2>
+        <h2>
+          {snapshot.assistant && snapshot.state === 'ENHANCING'
+            ? 'Byte is thinking…'
+            : stateLabels[snapshot.state]}
+        </h2>
         {snapshot.state === 'RECORDING' && (
           <span>
             {formatTime(duration)} · input {Math.round(level * 100)}%
@@ -699,7 +778,7 @@ export function App() {
           {navigation.map(({ label, icon: Icon }, index) => (
             <div key={label}>
               {index === 0 && <div className="nav-caption">Workspace</div>}
-              {index === 3 && <div className="nav-caption">Preferences</div>}
+              {index === 4 && <div className="nav-caption">Preferences</div>}
               <button
                 className={page === label ? 'nav-item selected' : 'nav-item'}
                 aria-current={page === label ? 'page' : undefined}
@@ -743,6 +822,7 @@ export function App() {
         <main className="content">
           <header className="page-title">
             <h1>{page === 'Home' ? 'Dictation' : page}</h1>
+            {wakeStatus && <small role="status">{wakeStatus}</small>}
             <button className="engine" onClick={() => go(missing ? 'Settings' : 'Diagnostics', 'Speech')}>
               <span className={missing || offline ? 'dot pending' : 'dot'} />
               {offline
@@ -953,6 +1033,30 @@ export function App() {
                 )}
               </div>
             </>
+          )}
+          {page === 'Byte' && (
+            <AssistantPage
+              partial={partialReply}
+              settings={s}
+              active={!inactive(snapshot)}
+              replies={replies}
+              speaking={speaking}
+              configure={() => go('Settings', 'Byte')}
+              clear={() =>
+                void run(async () => {
+                  await api('assistant.clear');
+                  setReplies([]);
+                })
+              }
+              hold={(mode) => (
+                <HoldButton
+                  assistant={mode}
+                  snapshot={snapshot}
+                  shortcut={mode === 'chat' ? s.chatShortcut : s.actionShortcut}
+                  onError={setNotice}
+                />
+              )}
+            />
           )}
           {page === 'History' && <HistoryPage history={data.history} run={run} refresh={refresh} />}
           {page === 'Vocabulary' && <VocabularyPage words={data.vocabulary} run={run} refresh={refresh} />}
@@ -1405,7 +1509,7 @@ function ProvidersPage({
         </section>
         <section className="panel form-panel">
           <h2>Text enhancement</h2>
-          <p>Optional rewriting after transcription.</p>
+          <p>Used for Byte Chat, writing help and optional dictation editing.</p>
           <Field label="Enhancement provider">
             <Select
               value={draft.enhancementProvider}
@@ -1757,13 +1861,34 @@ function SettingsPage({
         </Button>
       </div>
       <div className="tabs">
-        {['General', 'Shortcuts', 'Speech', 'Privacy', 'Usage'].map((t) => (
+        {['General', 'Shortcuts', 'Byte', 'Speech', 'Privacy', 'Usage'].map((t) => (
           <button key={t} aria-pressed={section === t} onClick={() => setSection(t)}>
             {t === 'Shortcuts' ? 'Shortcuts & insertion' : t}
           </button>
         ))}
       </div>
       <div className="settings-grid preferences">
+        {section === 'Byte' && (
+          <>
+            <AssistantSettings s={draft} change={setDraft} />
+            <section className="panel form-panel">
+              <h2>Voice shortcuts</h2>
+              <small>Hold to speak, then release. These shortcuts never type into your active window.</small>
+              {(['chatShortcut', 'actionShortcut'] as const).map((binding) => (
+                <ShortcutField
+                  key={binding}
+                  binding={binding}
+                  draft={draft}
+                  change={(value) => update(binding, value)}
+                />
+              ))}
+              <small>
+                For general answers and writing help, choose a text enhancement provider and model in
+                Providers. Select Ollama for local processing.
+              </small>
+            </section>
+          </>
+        )}
         {section === 'General' && (
           <>
             <section className="panel form-panel">
@@ -1834,7 +1959,16 @@ function SettingsPage({
             <section className="panel form-panel">
               <h2>Keyboard shortcuts</h2>
               <ShortcutMode value={draft.shortcutMode} change={(v) => update('shortcutMode', v)} />
-              {(['shortcut', 'pushShortcut', 'openShortcut', 'pasteShortcut'] as const).map((binding) => (
+              {(
+                [
+                  'shortcut',
+                  'pushShortcut',
+                  'chatShortcut',
+                  'actionShortcut',
+                  'openShortcut',
+                  'pasteShortcut',
+                ] as const
+              ).map((binding) => (
                 <ShortcutField
                   key={binding}
                   binding={binding}

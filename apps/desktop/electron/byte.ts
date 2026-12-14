@@ -7,6 +7,105 @@ import type { AppEvent, BytePreferences } from '../../../packages/shared/contrac
 const sizes = [96, 128, 176];
 export class ByteWindow {
   window?: BrowserWindow;
+  bubble?: BrowserWindow;
+  private caption?: Extract<AppEvent, { type: 'byte.caption' }>;
+  private hideTimer?: ReturnType<typeof setTimeout>;
+  private ready = false;
+  get showingCaption() {
+    return !!this.caption;
+  }
+  matchesCaption(text: string) {
+    return this.caption?.text === text.slice(0, 1400);
+  }
+  captionReady() {
+    this.ready = true;
+    this.placeCaption();
+  }
+  private placeCaption() {
+    const win = this.bubble,
+      data = this.caption;
+    if (!win || !this.position || !data) return;
+    const { x, y } = this.position,
+      size = this.prefs.size;
+    const area = screen.getDisplayNearestPoint(this.position).workArea;
+    const before = x - area.x,
+      after = area.x + area.width - x - size;
+    const left = after < 338 && before > after;
+    const width = Math.min(338, Math.max(1, (left ? before : after) + 10));
+    const height = Math.min(164, area.height);
+    win.setBounds({
+      width,
+      height,
+      x: left ? x - width + 10 : x + size - 10,
+      y: Math.max(area.y, Math.min(area.y + area.height - height, Math.round(y + size * 0.41 - height / 2))),
+    });
+    if (this.ready && (data.left !== left || !win.isVisible())) {
+      data.left = left;
+      win.webContents.send('gupshup:event', data);
+      win.showInactive();
+    }
+  }
+  showCaption(text: string, voiced: boolean) {
+    this.clearCaption();
+    if (!this.window || !this.prefs.visible) return;
+    this.caption = { type: 'byte.caption', text: text.slice(0, 1400), left: false, duration: 0, start: 0 };
+    const win = (this.bubble = new BrowserWindow({
+      title: 'Byte reply',
+      show: false,
+      transparent: true,
+      frame: false,
+      hasShadow: false,
+      focusable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      resizable: false,
+      webPreferences: {
+        preload: this.preload,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        backgroundThrottling: false,
+      },
+    }));
+    win.setIgnoreMouseEvents(true);
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    win.on('closed', () => {
+      if (this.bubble === win) {
+        this.bubble = undefined;
+        this.clearCaption();
+      }
+    });
+    void win.loadURL(this.url.replace(/#byte$/, '#caption')).catch(() => {
+      if (this.bubble === win) this.clearCaption();
+    });
+    if (!voiced) {
+      const duration = Math.min(90000, Math.max(2500, text.length * 56));
+      this.startCaption(duration);
+      this.hideTimer = setTimeout(() => this.clearCaption(), duration + 3500);
+    }
+  }
+  startCaption(ms: number) {
+    if (!this.caption) return;
+    this.caption.duration = ms || this.caption.text.length * 60;
+    this.caption.start = Date.now();
+    if (this.ready) this.bubble?.webContents.send('gupshup:event', this.caption);
+  }
+  finishCaption() {
+    if (!this.caption) return;
+    this.startCaption(1);
+    clearTimeout(this.hideTimer);
+    this.hideTimer = setTimeout(() => this.clearCaption(), 3200);
+  }
+  clearCaption() {
+    clearTimeout(this.hideTimer);
+    this.caption = undefined;
+    this.ready = false;
+    const win = this.bubble;
+    this.bubble = undefined;
+    win?.destroy();
+    if (win) this.refreshEscape();
+  }
   private prefs: BytePreferences = { visible: false, size: 128 };
   private position?: { x: number; y: number };
   private file = path.join(app.getPath('userData'), 'byte.json');
@@ -16,8 +115,9 @@ export class ByteWindow {
     private controller: Controller,
     private preload: string,
     private url: string,
-    private open: (settings: boolean) => void,
+    private open: (settings: boolean | 'assistant') => void,
     private changed: (event: AppEvent) => void,
+    private refreshEscape: () => void,
   ) {
     try {
       const p = JSON.parse(fs.readFileSync(this.file, 'utf8'));
@@ -52,6 +152,7 @@ export class ByteWindow {
     const y = Math.max(area.y, Math.min(maxY, this.position?.y ?? maxY - 30));
     this.position = { x, y };
     win.setBounds({ x, y, width: side, height: side });
+    this.placeCaption();
   }
   move(dx: number, dy: number) {
     if (!this.position) return;
@@ -68,6 +169,7 @@ export class ByteWindow {
   }
   sync() {
     if (!this.prefs.visible) {
+      this.clearCaption();
       this.cancel();
       this.window?.destroy();
       this.window = undefined;
@@ -106,6 +208,7 @@ export class ByteWindow {
     });
     win.on('closed', () => {
       if (this.window === win) {
+        this.clearCaption();
         this.cancel();
         this.window = undefined;
       }
@@ -123,9 +226,16 @@ export class ByteWindow {
       event = {
         type: 'byte.state',
         state: event.snapshot.state,
-        review: Boolean(event.snapshot.warning) || this.controller.settings.insertion === 'preview',
+        review:
+          !event.snapshot.assistant &&
+          (Boolean(event.snapshot.warning) || this.controller.settings.insertion === 'preview'),
       };
-    if (event.type === 'byte.state' || event.type === 'level')
+    if (
+      event.type === 'assistant.reaction' ||
+      event.type === 'assistant.speaking' ||
+      event.type === 'byte.state' ||
+      event.type === 'level'
+    )
       this.window?.webContents.send('gupshup:event', event);
   }
   press() {
@@ -167,6 +277,7 @@ export class ByteWindow {
     if (items.length) items.push({ type: 'separator' });
     Menu.buildFromTemplate([
       ...items,
+      { label: 'Talk to Byte', click: () => this.open('assistant') },
       { label: 'Open GupShup Likho', click: () => this.open(false) },
       { label: 'Settings', click: () => this.open(true) },
       {
@@ -191,6 +302,7 @@ export class ByteWindow {
     ]).popup();
   }
   dispose() {
+    this.clearCaption();
     this.persist();
     this.cancel();
   }

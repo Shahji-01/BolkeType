@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine import Engine
-from app.native import clipboard_sequence, foreground, paste, shortcut_released
+from app.native import activate_app, adjust_volume, clipboard_sequence, foreground, media_key, paste, shortcut_released
 from app.storage import Storage
 
 
@@ -104,6 +104,12 @@ def create_app(directory: Path, token: str) -> FastAPI:
                     return await asyncio.to_thread(engine.transcribe, audio, d['options'], db.vocabulary())
             if a == 'native.wait-release':
                 return await asyncio.to_thread(shortcut_released, d['keys'])
+            if a == 'native.volume':
+                return adjust_volume(d['direction'])
+            if a == 'native.media':
+                return media_key(d['action'])
+            if a == 'native.activate':
+                return await asyncio.to_thread(activate_app, d['target'])
             if a == 'native.capture':
                 return foreground()
             if a == 'native.clipboard-sequence':

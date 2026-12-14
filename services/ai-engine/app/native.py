@@ -5,6 +5,68 @@ import time
 from ctypes import wintypes
 
 
+def media_key(action: str) -> bool:
+    key = {'toggle': 0xB3, 'next': 0xB0, 'previous': 0xB1, 'stop': 0xB2}.get(action)
+    if not key or sys.platform != 'win32':
+        raise ValueError('Unsupported media command')
+    ctypes.windll.user32.keybd_event(key, 0, 0, 0)
+    ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+    return True
+
+
+def activate_app(target: str) -> str:
+    """Find a visible top-level window, restore it once, and respect subsequent focus changes."""
+    names = {
+        'code': {'code.exe'}, 'whatsapp': {'whatsapp.exe', 'whatsapp.root.exe'},
+        'notepad': {'notepad.exe'}, 'calculator': {'calculatorapp.exe', 'calculator.exe'},
+        'browser': {'chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'opera.exe', 'vivaldi.exe'},
+    }
+    if target not in names or sys.platform != 'win32':
+        return 'unknown'
+    user, kernel = ctypes.windll.user32, ctypes.windll.kernel32
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    user.GetForegroundWindow.restype = wintypes.HWND
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def check(handle, _):
+        hwnd = wintypes.HWND(handle)
+        if not user.IsWindowVisible(hwnd) or not user.GetWindowTextLengthW(hwnd):
+            return True
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        proc = kernel.OpenProcess(0x1000, False, pid.value)
+        if proc:
+            try:
+                buf = ctypes.create_unicode_buffer(1024)
+                size = wintypes.DWORD(len(buf))
+                if kernel.QueryFullProcessImageNameW(wintypes.HANDLE(proc), 0, buf, ctypes.byref(size)):
+                    if buf.value.lower().split('\\')[-1] in names[target]:
+                        found.append(handle)
+                        return False
+            finally:
+                kernel.CloseHandle(wintypes.HANDLE(proc))
+        return True
+
+    for _ in range(24):
+        time.sleep(0.18)
+        user.EnumWindows(check, 0)
+        if found:
+            hwnd = wintypes.HWND(found[0])
+            if user.IsIconic(hwnd):
+                user.ShowWindowAsync(hwnd, 9)
+            if user.GetForegroundWindow() != found[0] and target != 'browser':
+                user.SetForegroundWindow(hwnd)
+            time.sleep(0.35)
+            if user.GetForegroundWindow() == found[0]:
+                return 'active'
+            if user.IsWindow(hwnd):
+                user.FlashWindow(hwnd, True)
+                return 'background'
+            found.clear()
+    return 'unknown'
+
+
 def clipboard_sequence() -> int:
     return int(ctypes.windll.user32.GetClipboardSequenceNumber()) if sys.platform == 'win32' else 0
 
@@ -104,3 +166,12 @@ def shortcut_released(keys: list[int]) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.012)
+
+def adjust_volume(direction: str) -> bool:
+    if sys.platform != 'win32' or direction not in ('up', 'down', 'mute'):
+        raise ValueError('Unsupported volume action.')
+    key = {'up': 0xAF, 'down': 0xAE, 'mute': 0xAD}[direction]
+    for _ in range(1 if direction == 'mute' else 3):
+        ctypes.windll.user32.keybd_event(key, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+    return True

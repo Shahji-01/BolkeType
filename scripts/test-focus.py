@@ -68,7 +68,17 @@ if operation == 'hold':
         for _ in range(90):
             time.sleep(.1)
             if user.GetForegroundWindow() != handle.value:
-                raise SystemExit('The isolated test lost focus.')
+                active = wintypes.DWORD()
+                user.GetWindowThreadProcessId(wintypes.HWND(user.GetForegroundWindow()), ctypes.byref(active))
+                owner = 'another application'
+                if active.value:
+                    try:
+                        name = psutil.Process(active.value).name().lower()
+                        if name in ('gupshup likho.exe', 'electron.exe', 'gupshup-engine.exe', 'chrome.exe', 'code.exe'):
+                            owner = name
+                    except psutil.Error:
+                        pass
+                raise SystemExit(f'The isolated test lost focus to {owner}.')
     finally:
         for key in (119, 16, 17):
             user.keybd_event(key, 0, 2, 0)

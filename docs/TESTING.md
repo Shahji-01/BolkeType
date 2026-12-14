@@ -1,5 +1,7 @@
 # Verification
 
+For optional local Byte integration tests, close other test instances and run `node scripts/byte-local-check.mjs --vision` after packaging. Set `BYTE_TEST_MODEL` to an installed local Ollama vision model if you do not use `byte-gemma:latest`. Omit `--vision` for a text-only model. The test substitutes a project screenshot and a temporary Documents directory. It checks both refusal and approval before using the sample image.
+
 Run TypeScript unit tests with `npm.cmd test`; run Python integration tests with `.venv\Scripts\python.exe -m pytest services/ai-engine/tests -q`. The Python suite opens local event-loop sockets; restrictive Windows sandboxes may require running it outside the sandbox.
 
 `npm.cmd run build` checks strict TypeScript and builds both renderer and secure main/preload bundles. `npm.cmd run lint` and `.venv\Scripts\python.exe -m ruff check services/ai-engine scripts` check source. `npm.cmd run spec -- validate --all --strict` validates OpenSpec artifacts.
