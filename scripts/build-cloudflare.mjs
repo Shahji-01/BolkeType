@@ -1,0 +1,8 @@
+import { execFileSync } from 'node:child_process';
+
+process.env.SITE_URL ||= 'https://bolketype.shahji.dev/';
+process.env.BOLKE_CF_BUILD = '1';
+execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['scripts/package-vscode.py', '--hosted'], {
+  stdio: 'inherit',
+});
+await import('./build-site.mjs');

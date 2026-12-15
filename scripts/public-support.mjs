@@ -7,6 +7,44 @@ function page(value) {
   return value;
 }
 
+export function cloudflareSupport(env) {
+  const config = { SITE_SUPPORT_EMAIL: env.SITE_SUPPORT_EMAIL };
+  if (
+    env.PAYMENT_ENV !== 'production' ||
+    env.SITE_PAYMENTS_CONFIRMED !== 'true' ||
+    (env.CF_PAGES_BRANCH && env.CF_PAGES_BRANCH !== 'main') ||
+    (env.SITE_URL || 'https://bolketype.shahji.dev/').replace(/\/$/, '') !== 'https://bolketype.shahji.dev'
+  )
+    return publicSupport(config);
+  const wall = { sponsorApi: true };
+  // Keep each merchant's links together. Never mix overrides with the default account.
+  if (!Object.keys(env).some((name) => name.startsWith('SITE_RAZORPAY_'))) {
+    return {
+      ...wall,
+      ...publicSupport({
+        ...config,
+        SITE_RAZORPAY_PAGE: 'https://rzp.io/rzp/dKaqphwZ',
+        SITE_RAZORPAY_71: 'https://rzp.io/rzp/y0dHZk3B',
+        SITE_RAZORPAY_299: 'https://rzp.io/rzp/rIQraf2',
+        SITE_RAZORPAY_499: 'https://rzp.io/rzp/PjEza86',
+        SITE_RAZORPAY_1111: 'https://rzp.io/rzp/iMXx8hu',
+      }),
+    };
+  }
+  if (!env.SITE_RAZORPAY_PAGE?.trim()) throw Error('Set a custom Razorpay page when overriding links.');
+  return {
+    ...wall,
+    ...publicSupport({
+      ...config,
+      SITE_RAZORPAY_PAGE: env.SITE_RAZORPAY_PAGE,
+      SITE_RAZORPAY_71: env.SITE_RAZORPAY_71,
+      SITE_RAZORPAY_299: env.SITE_RAZORPAY_299,
+      SITE_RAZORPAY_499: env.SITE_RAZORPAY_499,
+      SITE_RAZORPAY_1111: env.SITE_RAZORPAY_1111,
+    }),
+  };
+}
+
 export function publicSupport(env, desktop = false) {
   const checkoutMode = env.BOLKE_LOCAL_CHECKOUT;
   if (checkoutMode) {

@@ -4,6 +4,8 @@ The desktop app and site read the same public configuration from [support.ts](..
 
 ## Razorpay for Windows and the website
 
+For Cloudflare Pages production use [the live operations guide](CONTRIBUTIONS.md). The local simulation, packaged app and GitHub Pages builds use the separate settings below.
+
 ### Automatic amounts and verification for local previews
 
 Use Node 24. The order service binds only to 127.0.0.1 on port 48373. The Payment Page integration below is independent of this service.
@@ -13,7 +15,7 @@ Use Node 24. The order service binds only to 127.0.0.1 on port 48373. The Paymen
 3. Choose a tier or custom INR amount. Checkout creates one order in paise per attempt. Test Mode uses [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). The original panel checks the result for five minutes. Closing the payment tab before the confirmation reaches the server can leave a payment unconfirmed. Check the dashboard before retrying.
 4. The service compares the signed callback against the stored order ID and independently fetches payment details. Verification requires matching IDs, amount, INR and captured status. Pending signed payments are rechecked every eight seconds for up to a day while the service runs. Simulation and sandbox use separate SQLite files under `.local`. Test results never authorize a public sponsor listing.
 
-Run `npm.cmd run checkout:check` for offline processor tests. Public launch still needs a deployed HTTPS service, a verified webhook for lost callbacks and refunds, and a separate live release review. The static website cannot run a payment service.
+Run `npm.cmd run checkout:check` for offline processor tests. The Cloudflare Pages integration uses hosted pages and its own webhook. The loopback service is for local testing only.
 
 ### Hosted Payment Page option
 
@@ -47,12 +49,11 @@ The default configuration leaves payment disabled. The suggested amounts are ₹
 
 ### Sponsor recognition
 
-Contributions of ₹1,111 or more, including custom amounts, qualify for an optional landing-page credit. Configure a payment destination and a public support email in `packages/shared/support.ts` before inviting sponsors. The email button opens a draft only. It never posts payment information to GitHub.
+Contributions of ₹1,111 or more, including custom amounts, qualify for an optional landing-page credit. Configure the public support email and destination for the intended build before inviting sponsors. The email button opens a draft only. It never posts payment information to GitHub.
 
 1. After paying, the sponsor selects the contribution, opens **Already paid? Request a listing**, enters a name or alias, and consents. They add the date and reference in their email client and send privately.
 2. Match the reference, settled amount and date against your own payment records. Check that the reference has not already been claimed. Resolve discrepancies privately. A submitted form or screenshot is insufficient.
-3. Add only the approved public name to the JSON array in `apps/website/sponsors.json`, either as a string or as an object such as `{"name":"Example Studio","since":2026}` if the year should appear. Never commit email addresses, transaction details or receipts. An empty array shows an invitation without any names.
-4. Run `npm.cmd run site:build`, `npm.cmd run site:test` and `node scripts/test-sponsors.mjs`. Publish the rebuilt site. For a rename or removal, confirm the request privately, update the list and publish again.
+3. For Cloudflare use the [private sponsor commands](CONTRIBUTIONS.md) to approve, rename or remove a listing in D1. Keep apps/website/sponsors.json empty for this deployment. Static credits cannot be removed by a refund webhook. Never commit private contact or payment details.
 
 The interactive preview stays in the browser. Choosing anonymous support clears the name and skips the listing request. Once published, anyone can select a public name and download its PNG badge or thank-you card. The share button uses the system share sheet where supported and downloads the card otherwise. These are public keepsakes, not payment receipts.
 

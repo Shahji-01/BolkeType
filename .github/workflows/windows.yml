@@ -21,6 +21,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run checkout:check
+      - run: npm run cf:test
       - run: npm run release:test
       - run: .\.venv\Scripts\python.exe -m ruff check services/ai-engine scripts
       - run: .\.venv\Scripts\python.exe -m pytest services/ai-engine/tests -q

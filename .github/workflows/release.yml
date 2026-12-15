@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the release and deploy the site after verification
+        description: Publish the Windows release after verification
         required: true
         default: false
         type: boolean
@@ -86,9 +86,6 @@ jobs:
             release/*/BolKe-Type-Setup-*.exe*
             !release/website/**
             release/*/latest.yml
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: release/pages
   release:
     if: inputs.publish
     needs: build
@@ -115,13 +112,3 @@ jobs:
           cmp "$installer.sha256" "artifacts/$version/$installer.sha256"
           curl --retry 4 --retry-all-errors -fsSL "$url" -o "$installer"
           sha256sum -c "$installer.sha256"
-  deploy:
-    if: inputs.publish
-    needs: release
-    environment: github-pages
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    steps:
-      - uses: actions/deploy-pages@v4

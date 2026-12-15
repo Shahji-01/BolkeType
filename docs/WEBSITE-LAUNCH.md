@@ -1,16 +1,60 @@
-# BolKe Type landing page
+# BolKe Type on Cloudflare Free
 
-## Vercel
+Cloudflare Pages serves the website. Pages Functions runs the Worker in `functions/api`. Only `/api/*` invokes it. D1 stores verification records and approved aliases. GitHub Releases hosts the Windows installer. Razorpay handles checkout, refunds and settlement.
 
-Import the repository root with the Other framework preset. Keep the install, build and output settings from `vercel.json`. Add `bolketype.shahji.dev` in Vercel Domains and use the CNAME target Vercel assigns. The canonical URL defaults to `https://bolketype.shahji.dev/`.
+## Check locally
 
-Run `npm run site:vercel` with Node 24 and Python 3. This builds the extension and static files in `release/vercel` without packaging Windows binaries. Payments are disabled. Set `SITE_SUPPORT_EMAIL` only after verifying incoming mail.
+Use Node 24, Python 3 and the dependencies from the lockfile. Run from the repository root.
 
-If the public GitHub release checksum is missing, the site shows release status. After publishing the matching installer and checksum, redeploy on Vercel to enable direct downloads. Confirm the public download and checksum match. The GitHub Pages workflow is independent.
+```powershell
+npm.cmd run site:cloudflare
+npm.cmd run cf:init
+npm.cmd run cf:test
+npm.cmd run checkout:check
+npm.cmd run release:test
+npm.cmd run cf:dev
+```
+
+Open http://127.0.0.1:8788/ and check the site, movie, extension, refund policy and a nested missing URL. By default GET /api/sponsors returns [] and POST /api/razorpay returns 404. Stop with Ctrl+C. The local configuration applies migrations only on this machine. The Worker test uses disposable D1, simulated Razorpay responses and signed fixtures.
+
+For an isolated browser check, run the following in a fresh PowerShell session with Chrome installed. The intermediate build contains live links. Only open it through the test, which intercepts all browser requests.
+
+```powershell
+$env:PAYMENT_ENV='production'
+$env:SITE_SUPPORT_EMAIL='bolketype@shahji.dev'
+$env:SITE_PAYMENTS_CONFIRMED='true'
+$env:CF_PAGES_BRANCH='main'
+try {
+  npm.cmd run site:cloudflare
+  if ($LASTEXITCODE -eq 0) { node scripts/test-cloudflare.mjs }
+} finally {
+  $env:SITE_PAYMENTS_CONFIRMED='false'
+  $env:PAYMENT_ENV='preview'
+  npm.cmd run site:cloudflare
+}
+```
+
+## Cut over after approval
+
+1. Preserve the existing DNS record and Vercel deployment for rollback. Before pushing, pause automatic Vercel deployments or disconnect Git there. Confirm the new files including functions and migrations are in the reviewed commit. A push to a connected production branch can deploy immediately.
+2. In Workers & Pages select Pages and connect the GitHub repository Shahji-01/BolkeType. Choose main, repository root, no framework, build command `npm ci --include=dev --ignore-scripts && npm run site:cloudflare` and output `release/cloudflare`. Set `SKIP_DEPENDENCY_INSTALL=true`, `NODE_VERSION=24` and a supported Python 3 version. Set Functions compatibility date 2026-01-01. Do not use dashboard drag and drop because the API needs compilation.
+3. Keep checkout disabled initially. Check the pages.dev deployment and the matching public installer checksum. If the installer or checksum is missing, publish the matching GitHub release separately and rebuild Pages. No Windows installer is uploaded to Cloudflare.
+4. Follow [contribution setup](CONTRIBUTIONS.md) to bind the production D1 database and add production secrets. Keep preview deployments isolated. Redeploy and confirm GET /api/sponsors returns HTTP 200 and an array. A 503 means the binding, schema or quota needs attention.
+5. Add bolketype.shahji.dev under Pages custom domains. Replace the existing Vercel record for this subdomain with the Pages target when prompted. Keep mail and other domain records intact. Confirm active HTTPS and check the homepage, download, policy pages and /api/sponsors on the custom domain.
+6. Configure the webhook, enable hosted links and verify delivery as described in the contribution guide. Monitor failed events and usage. Keep the old deployment available through the cutover. For rollback disable checkout, restore the saved DNS target and reconcile any missed payments in Razorpay. Keep D1 intact.
+7. The Vercel build is retained only for a static fallback with checkout disabled. The Windows release workflow does not publish the site. Rebuild Cloudflare Pages after publishing a new matching installer.
+
+## Free usage
+
+Keep the account on Workers Free. Static files bypass Functions. The sponsor wall loads near the support section. Free limits include 100,000 Worker requests per day, 10 ms CPU per invocation, 5 million D1 rows read and 100,000 rows written per day. Index updates count toward writes. Monitor usage before the caps. If API requests fail the static site can still serve hosted checkout links. Pause links if manual reconciliation is unavailable. Razorpay fees and domain renewal are separate.
+
+See [Pages limits](https://developers.cloudflare.com/pages/platform/limits/), [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and [custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/).
+
+## Additional desktop release checks
 
 The website source lives in apps/website. The desktop and browser playground share Clean mode text formatting. Browser dictation uses the browser's recognition service and may involve online processing. No automatic microphone start. Test recognition on HTTPS in a supported browser with a non-sensitive phrase. Try permission denial, stopping, closing, re-opening and typing when offline.
 
-## Local checks
+### Offline installer preview
 
 With the current version's Windows installer and VSIX in release/<version>, run these commands from the repository root.
 
@@ -23,25 +67,10 @@ node scripts/test-launch.mjs
 node scripts/test-sponsors.mjs
 ```
 
-Open release/website/index.html for the local installer preview. The browser tests exercise film playback, controls, responsive views, the mock speech API, captions, policy links, model descriptions, custom sponsor amounts and the installer checksum. Simulated speech cannot certify the user's real browser service. Use release/pages as the Pages staging directory. Its download links point to the matching GitHub release. The local preview directory may also contain older downloads.
+Open release/website/index.html for the local installer preview. The browser tests exercise film playback, controls, responsive views, the mock speech API, captions, policy links, model descriptions, custom sponsor amounts and the installer checksum. Simulated speech cannot certify the user's real browser service. The separate release/pages directory is only a legacy staging target. Its download links point to the matching GitHub release. The local preview directory may also contain older downloads.
 
 ## Release
 
 The release build generates Getting Started, Docs, Compare, Download, About, Changelog and the missing-page view from `scripts/website-library.mjs`. Add the current version to its release list before building. Update the dated comparison against its linked sources when plans change. Download size and SHA-256 come from the packaged executable. The local preview keeps relative links and the staged copy points to GitHub Releases.
 
 The launch test serves staged files through a simulated deployment, including a nested missing URL. It checks the seven pages at six widths, sitemap entries, local search, onboarding progress, calculator outcomes and download guidance. It prevents installer downloads and does not publish. The sponsor test uses example data and intercepts checkout. Actual browser recognition, payment and installation still require checks in the intended environment.
-
-## Release checklist
-
-1. For a free launch leave payment variables unset. Keep local test keys outside Git. A build containing hosted contributions requires `SITE_PAYMENTS_CONFIRMED=true` after checking the live destination. A local checkout build cannot be staged for Pages. See [support setup](SUPPORT.md).
-2. Run the checks above. Each new website and Pages build replaces the previous output directory after staging succeeds. Previous builds are retained under `.local`. Serve `release/website` for local testing. Only `release/pages` goes to GitHub Pages.
-3. Commit the reviewed sources including new scripts and tests. Configure Pages for GitHub Actions. Put the signing certificate and password in the `windows-signing` environment secrets `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD`. Run **Signed Windows release** with **publish** off. This builds artifacts without creating a GitHub release or tag.
-4. On a clean Windows x64 machine, check the signed installer, install, download Whisper Small and dictate into an editor. Test a denied microphone, background chat, exit and uninstall. On a second profile test upgrading with existing settings and history. Keep a backup.
-5. After approval run the same workflow on the reviewed commit with **publish** on. It creates the public release, downloads the hosted installer and verifies SHA-256 before deploying Pages. If that check fails, inspect the existing release before retrying. The release may already be public.
-6. Verify the public download, version, checksum, feedback channel and update prompt. For a custom host, configure its routing separately and use its full HTTPS base URL for SITE_URL.
-
-- The default public address is https://shahji-01.github.io/GupShup-Liko/. Set SITE_URL before site:build for another host. Confirm the canonical and social image URLs after deploying. On a project subpath, submit the sitemap URL directly to the search console. A robots file is only effective at the origin root.
-- Keep apps/website/media under version control. The web copy of Next Monday is independent of the ignored production folder. Run node scripts/site-media.mjs with Chrome installed to regenerate the illustrations and social card after artwork changes. Update the English caption timings in launch.ts if the film changes.
-- Check the privacy and terms copy in scripts/site-pages.mjs against your actual hosting, contact details, payment processing and distribution terms. Confirm the repository accepts issues or configure email. See SUPPORT.md for the optional contribution setup.
-- Use the signed Windows release workflow for a public signed release. It validates Windows signatures before setting SITE_SIGNED and prepares the site with the installer and checksum linked to GitHub Releases. The workflow needs the signing environment and GitHub Pages configured for Actions. Confirm the release, installer and hash URLs are reachable after publication.
-- Keep the unsigned disclosure in local previews. Staging the files does not authorize publishing the release or enabling payments.

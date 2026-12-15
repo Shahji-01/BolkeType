@@ -1,5 +1,8 @@
 node_modules/
 .vercel/
+.wrangler/
+.dev.vars
+.dev.vars.*
 .venv/
 __pycache__/
 .pytest_cache/

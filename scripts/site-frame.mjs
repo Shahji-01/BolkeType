@@ -18,6 +18,7 @@ const groups = {
     'docs.html': 'Documentation',
     '#faq': 'FAQ',
     'changelog.html': 'Changelog',
+    'refunds.html': 'Refunds and cancellations',
   },
   Project: { 'about.html': 'About', '#support': 'Support & feedback', '#privacy': 'How privacy works' },
 };

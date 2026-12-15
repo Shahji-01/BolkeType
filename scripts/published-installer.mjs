@@ -1,6 +1,6 @@
 export async function publishedInstaller(version, request = fetch) {
   const name = 'BolKe-Type-Setup-' + version + '.exe';
-  const url = 'https://github.com/Shahji-01/GupShup-Liko/releases/download/v' + version + '/' + name;
+  const url = 'https://github.com/Shahji-01/BolkeType/releases/download/v' + version + '/' + name;
   const checksum = await request(url + '.sha256', { signal: AbortSignal.timeout(20000) });
   if (checksum.status === 404) return null;
   if (!checksum.ok) throw Error('Release checksum unavailable: ' + checksum.status);

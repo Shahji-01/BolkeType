@@ -1,0 +1,45 @@
+# BolKe Type contributions
+
+Production on bolketype.shahji.dev with SITE_SUPPORT_EMAIL set to bolketype@shahji.dev uses Shahji's five hosted pages. Leave SITE_RAZORPAY_* unset. Set SITE_PAYMENTS_CONFIRMED=false and redeploy to disable links. Deactivate the pages in Razorpay to stop payments from saved links. Local and preview builds stay off.
+
+Razorpay handles collection and settlement. Check the registered bank, hosting eligibility and two-step verification. Enable Payment Receipts on each live page and link the [refund policy](https://bolketype.shahji.dev/refunds.html) in page terms. Confirm the support inbox receives mail.
+
+## Enable automatic verification
+
+Hosted payments work independently. Until verification is confirmed, check Transactions → Payments manually in Live Mode. The webhook processes INR captures for the configured merchant account, including other pages. Use a dedicated account if unrelated transactions must stay separate. No capture automatically grants a listing.
+
+1. Create a D1 database named bolketype-payments on Workers Free. In its SQL console run the statements in migrations/0001_contributions.sql in order. In the Pages project settings add the D1 binding DB to Production only. Leave Preview unbound. Never use wrangler.local.jsonc for production.
+2. Set these variables in Pages Production only. Use encrypted secrets for all RAZORPAY_ values. Use sensitive storage for private values. Keep secrets out of Git, chat, screenshots and client variables.
+
+| Variable | Source |
+| --- | --- |
+| RAZORPAY_ACCOUNT_ID | Live merchant ID matching webhook account_id |
+| RAZORPAY_KEY_ID | Live Razorpay API key ID |
+| RAZORPAY_KEY_SECRET | Matching live key secret |
+| RAZORPAY_WEBHOOK_SECRET | Independent random secret shared only with the Razorpay webhook |
+| PAYMENT_ENV | production |
+| SITE_SUPPORT_EMAIL | bolketype@shahji.dev |
+| SITE_PAYMENTS_CONFIRMED | false initially, true after webhook setup |
+
+3. Redeploy Pages and complete the [domain checks](WEBSITE-LAUNCH.md). In Razorpay Live Mode open Account & Settings → Webhooks. Add **https://bolketype.shahji.dev/api/razorpay** with the same webhook secret and a monitored alert email. Select payment.captured, refund.processed, payment.dispute.created and payment.dispute.lost.
+4. Set SITE_PAYMENTS_CONFIRMED=true and rebuild Pages on main. Confirm delivery on the next genuine payment and compare the operator status command with Razorpay. Review failures and request replay. Recheck missed captures with verify. Remove disputed listings manually if delivery failed.
+
+The webhook checks the signature, merchant and payment details. A hashed reference and amount are retained for 90 days. Processed refunds including partial refunds and disputes remove listings and block replay. Blocked references persist. Review resolved disputes manually.
+
+## Manage sponsor requests
+
+The private inbox is the review queue. Confirm the requester's checkout mailbox, explicit consent to the exact alias, payment ID, date, amount, project page and absence of disputes. Decline inappropriate requests privately. Never use a screenshot alone as proof.
+
+On a trusted operator machine put RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_ID (database UUID) and CLOUDFLARE_API_TOKEN (D1 edit permission limited to this account) in the ignored file `.local/sponsors.env`, one NAME=value per line. Run from the project root with Node 24. Enter private data only at prompts.
+
+| Command | Action |
+| --- | --- |
+| npm run sponsors -- status | Look up a verification record without changing it |
+| npm run sponsors -- verify | Recheck a payment against Razorpay |
+| npm run sponsors -- approve | Verify payer email, consent and amount of at least ₹1,111, then publish or rename |
+| npm run sponsors -- list | Review public names and years |
+| npm run sponsors -- remove | Unlist by payment ID, including withdrawn consent |
+
+Reload the site to see changes. The public API only returns names and years. Review refund requests individually by email and initiate approved refunds in Razorpay. Check the refund status and wall removal. The operator commands cannot move money.
+
+See [webhook validation](https://razorpay.com/docs/webhooks/validate-test/), [payment retrieval](https://razorpay.com/docs/api/payments/fetch-with-id/), [refund events](https://razorpay.com/docs/webhooks/refunds/) and [D1 bindings](https://developers.cloudflare.com/pages/functions/bindings/).

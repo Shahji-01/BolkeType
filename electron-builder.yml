@@ -2,7 +2,7 @@ appId: com.gupshup.likho
 publish:
   provider: github
   owner: Shahji-01
-  repo: GupShup-Liko
+  repo: BolkeType
 productName: BolKe Type
 directories:
   output: release/0.15.0

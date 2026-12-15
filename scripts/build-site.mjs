@@ -1,4 +1,4 @@
-import { publicSupport } from './public-support.mjs';
+import { publicSupport, cloudflareSupport } from './public-support.mjs';
 import { writePages } from './site-pages.mjs';
 import { libraryFiles } from './website-library.mjs';
 import { stat } from 'node:fs/promises';
@@ -7,8 +7,11 @@ import { copyFile, writeFile, readFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { stageDirectory } from './stage-directory.mjs';
-const hosted = process.env.BOLKE_VERCEL_BUILD === '1';
-const support = publicSupport(hosted ? { SITE_SUPPORT_EMAIL: process.env.SITE_SUPPORT_EMAIL } : process.env);
+const cloudflare = process.env.BOLKE_CF_BUILD === '1';
+const hosted = cloudflare || process.env.BOLKE_VERCEL_BUILD === '1';
+const support = cloudflare
+  ? cloudflareSupport(process.env)
+  : publicSupport(hosted ? { SITE_SUPPORT_EMAIL: process.env.SITE_SUPPORT_EMAIL } : process.env);
 const sponsors = JSON.parse(await readFile('apps/website/sponsors.json', 'utf8'));
 if (
   !Array.isArray(sponsors) ||
@@ -40,7 +43,7 @@ if (candidate && !/^rc\d+$/.test(candidate)) throw Error('Expected a local rc fo
 const exe = 'release/' + version + '/' + (candidate ? candidate + '/' : '') + filename;
 const html = await readFile('apps/website/index.html', 'utf8');
 if (!html.includes(filename)) throw Error('Refresh version and download links in apps/website/index.html');
-await stageDirectory(hosted ? 'vercel' : 'website', async (out) => {
+await stageDirectory(cloudflare ? 'cloudflare' : hosted ? 'vercel' : 'website', async (out) => {
   const files = {
     'frame.css': 'apps/website/frame.css',
     'navigation.js': 'apps/website/navigation.js',
@@ -86,11 +89,28 @@ await stageDirectory(hosted ? 'vercel' : 'website', async (out) => {
     platform: 'browser',
   });
   const vsix = 'Byte-Developer-' + version + '.vsix';
-  await copyFile('release/' + (hosted ? 'vercel-extension' : version) + '/' + vsix, out + '/' + vsix);
+  await copyFile('release/' + (hosted ? 'web-extension' : version) + '/' + vsix, out + '/' + vsix);
   if (hosted) {
     const { publishedInstaller } = await import('./published-installer.mjs');
     const release = await publishedInstaller(version);
     await writePages(out, html, version, filename, release?.digest, release?.bytes, release?.url);
+    if (cloudflare) {
+      const missing = out + '/404.html';
+      await writeFile(
+        missing,
+        (await readFile(missing, 'utf8')).replace('<base href="./">', '<base href="/">'),
+      );
+      await writeFile(
+        out + '/_routes.json',
+        JSON.stringify({ version: 1, include: ['/api/*'], exclude: [] }),
+      );
+      const { readdir } = await import('node:fs/promises');
+      const entries = await readdir(out);
+      if (entries.length > 20000) throw Error('Too many Pages assets');
+      for (const file of entries)
+        if ((await stat(out + '/' + file)).size > 25 * 1024 * 1024)
+          throw Error('Cloudflare asset too large: ' + file);
+    }
     console.log(release ? 'Direct installer available' : 'Awaiting public Windows release');
     return;
   }
@@ -109,6 +129,7 @@ await stageDirectory(hosted ? 'vercel' : 'website', async (out) => {
       'index.html',
       'privacy.html',
       'terms.html',
+      'refunds.html',
       'robots.txt',
       'sitemap.xml',
       'demo.js',
@@ -127,4 +148,10 @@ await stageDirectory(hosted ? 'vercel' : 'website', async (out) => {
     }),
   );
 });
-console.log(hosted ? 'Ready at release/vercel/index.html' : 'Ready at release/website/index.html');
+console.log(
+  cloudflare
+    ? 'Ready at release/cloudflare/index.html'
+    : hosted
+      ? 'Ready at release/vercel/index.html'
+      : 'Ready at release/website/index.html',
+);

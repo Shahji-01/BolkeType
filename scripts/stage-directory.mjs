@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rename } from 'node:fs/promises';
 
 // Never mix a previous build's files into a downloadable site or Pages artifact.
 export async function stageDirectory(name, build) {
-  if (!['website', 'pages', 'vercel'].includes(name)) throw Error('Unknown release directory');
+  if (!['website', 'pages', 'vercel', 'cloudflare'].includes(name)) throw Error('Unknown release directory');
   await mkdir('release', { recursive: true });
   const target = 'release/' + name;
   const staging = await mkdtemp(target + '-stage-');

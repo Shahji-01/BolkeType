@@ -40,7 +40,7 @@ try {
   );
   await expect(page.locator('.hero a[download]')).toHaveAttribute(
     'href',
-    /^https:\/\/github.com\/Shahji-01\/GupShup-Liko\/releases\/download\/v/,
+    /^https:\/\/github.com\/Shahji-01\/BolkeType\/releases\/download\/v/,
   );
   for (const file of JSON.parse(await readFile('release/website/publish.json', 'utf8'))) {
     expect((await stat('release/pages/' + file)).size).toBeGreaterThan(0);
@@ -116,7 +116,7 @@ try {
     await expect.poll(() => page.locator('video').evaluate((v) => v.duration)).toBe(72);
     expect(await page.locator('video').evaluate((v) => v.textTracks[0].cues?.length)).toBeGreaterThan(10);
     await page.keyboard.press('Escape');
-    for (const path of ['terms', 'privacy']) {
+    for (const path of ['terms', 'privacy', 'refunds']) {
       await page.goto(new URL(path + '.html', root).href);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       if (width === 390) await page.screenshot({ path: '.local/' + path + '-390.png' });

@@ -1,11 +1,11 @@
 import { frame } from './site-frame.mjs';
 import { writeFile } from 'node:fs/promises';
 import { libraryFiles, writeLibrary } from './website-library.mjs';
-const root = new URL(process.env.SITE_URL || 'https://shahji-01.github.io/GupShup-Liko/');
+const root = new URL(process.env.SITE_URL || 'https://shahji-01.github.io/BolkeType/');
 if (root.protocol !== 'https:' || root.search || root.hash || root.username || root.password)
   throw Error('Use an HTTPS base URL without credentials, query or fragment.');
 if (!root.pathname.endsWith('/')) root.pathname += '/';
-const pages = ['', 'privacy.html', 'terms.html', ...libraryFiles.filter((f) => f !== '404.html')];
+const pages = ['', 'privacy.html', 'terms.html', 'refunds.html', ...libraryFiles.filter((f) => f !== '404.html')];
 const url = (path) => new URL(path, root).href;
 const contact =
   '<p>For questions or removal requests, use <a href="index.html#support">Support &amp; feedback</a>. GitHub issues are public. Never post private data there. For sponsor changes, reply privately to the original listing email.</p>';
@@ -17,13 +17,13 @@ const policies = [
 <h2>Website and playground</h2>
 <p>The sample text and film don’t need your microphone. The playground requests access when you start speaking. Your <a href="https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition">browser’s speech service</a> may transmit audio to its provider. Its privacy and retention settings apply. Type instead to skip speech processing.</p>
 <p>Clean mode runs in the page. The site doesn’t send playground text to a project server or save it to local storage. Closing the playground clears its fields. Copied text can remain in clipboard history.</p>
-<p>We serve fonts, images and video with the site and use no advertising trackers. Hosting providers receive connection details. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">GitHub Pages logs IP addresses</a> for security. Downloads and external links may connect to GitHub or other providers.</p>
+<p>We serve fonts, images and video with the site and use no advertising trackers. Hosting providers receive connection details. Cloudflare serves this site and processes requests for the sponsor wall. Downloads and external links may connect to GitHub or other providers.</p>
 <h2>Windows app</h2>
 <p>Local dictation uses a model downloaded to your computer. By default, audio is processed in memory. Encrypted recovery can retain audio if you turn it on. Dictation history starts enabled with 30 days of local retention. History is stored in a local database without separate transcript encryption. Disable history, adjust retention or delete entries in the app. Review vocabulary, notes and corrections separately.</p>
 <p>Text can go to the focused application or clipboard. Choose Preview to check it first. Your editor and clipboard tools may retain it. Optional features such as selected text and screen assistance can use additional content with your approval.</p>
 <p>Local-only mode blocks cloud speech and cloud rewriting. Enabling cloud services can send audio, text or prompts to the provider you choose. Check its policies before use. Model downloads, updates, searches, external actions and message delivery can also use the network.</p>
 <h2>Byte Pocket</h2><p>Notes and clips can be exported as encrypted files or paired with Studio. Clear the clip after use. Manage exported files on your devices and keep the passphrase private. Your phone keyboard may use its own speech provider.</p>
-<h2>Support and contact</h2><p>Payment providers process contributions. Email and issue drafts can include what you enter. Your chosen sponsor name is published only with permission and manual verification. Payment references are for private verification. Public names may appear in search results and caches even after removal.</p>${contact}`,
+<h2>Support and contact</h2><p>Razorpay processes contributions. When automatic verification is enabled, our server checks payment status with Razorpay. We store a hashed payment reference and amount for 90 days, with expired amounts cleared on the next verification or cleanup in Cloudflare D1. Refund and dispute markers remain to prevent relisting. Email requests are handled privately. Only an approved display name and year appear on the wall, with your consent. Contact bolketype@shahji.dev to request removal. Search engines may retain cached copies.</p>${contact}`,
   ],
   [
     'Terms of use',
@@ -33,8 +33,16 @@ const policies = [
 <h2>Review your work</h2><p>Recognition and rewriting can miss words or change meaning. Check names, amounts, dates, code, recipients and the active window before relying on a result. Use Preview for sensitive tasks and review external actions before confirming them.</p>
 <h2>Respect other people</h2><p>Use only audio, documents and screen content you have permission to process. Get permission before recording others. Follow the rules of the services you connect and your workplace.</p>
 <h2>Optional services</h2><p>Third-party speech, AI, messaging and payment providers have their own terms and may charge fees. You control which services you configure. Keep model files, credentials and backup passphrases secure.</p>
-<h2>Contributions</h2><p>Contributions are optional, one-time and do not unlock features. A verified contribution of ₹1,111 or more qualifies for an optional public name. We may decline misleading or inappropriate names. For a payment problem, contact the payment provider and keep the receipt private.</p>
+<h2>Contributions</h2><p>Contributions are optional, one-time and do not unlock features. A verified contribution of ₹1,111 or more qualifies for an optional public name. We may decline misleading or inappropriate names. See our <a href="refunds.html">refund and cancellation policy</a>.</p>
 <h2>Changes and questions</h2><p>Check this page for updates when using a new version. Send feedback without private transcripts or payment information.</p>${contact}`,
+  ],
+  [
+    'Refunds and cancellations',
+    'How to request help with an accidental, incorrect or duplicate contribution to BolKe Type.',
+    `<h2>One-time contributions</h2><p>BolKe Type is free. Coffee and pizza are symbolic gifts. No physical goods, subscription or paid features are included. You can close checkout before confirming payment. There is no recurring charge to cancel.</p>
+<h2>Request a refund</h2><p>For duplicate, accidental or incorrect payments, email <a href="mailto:bolketype@shahji.dev?subject=Refund%20request">bolketype@shahji.dev</a> from the address used at checkout. Include the Razorpay payment ID, amount, date and a brief explanation. Keep these details out of public issues. Never send your PIN, OTP, passwords or full card or bank details.</p>
+<h2>What happens next</h2><p>We review each request individually and reply by email. Approved refunds go through Razorpay to the original payment method. The time to receive the funds depends on the payment method and bank. If you were debited but have no confirmation, contact us before paying again.</p>
+<h2>Sponsor names</h2><p>We remove listings associated with refunded or disputed payments. You can also request removal at any time without requesting a refund. This policy does not limit rights you have under applicable law.</p><p><a href="terms.html">Terms of use</a> · <a href="privacy.html">Privacy notice</a></p>`,
   ],
 ];
 function meta(path, title, description) {
@@ -83,7 +91,7 @@ export async function writePages(out, html, version, filename, digest, bytes, ho
     await write(
       pages[i + 1],
       `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${description}">${meta(pages[i + 1], title, description)}<link rel="stylesheet" href="site.css"><link rel="icon" href="mark.webp"></head>
-<body class="policy" id="top"><div class="policy-bar"><!-- sitebar --></div><main><h1>${heading}</h1><p>Updated 15 December 2026</p>${body}</main><!-- sitefoot --></body></html>`,
+<body class="policy" id="top"><div class="policy-bar"><!-- sitebar --></div><main><h1>${heading}</h1><p>Updated 16 December 2026</p>${body}</main><!-- sitefoot --></body></html>`,
     );
   }
   const title = html.match(/<title>(.*?)<\/title>/)[1];

@@ -10,7 +10,7 @@ export async function testLibrary(browser, canonical) {
   const sitemap = await readFile('release/pages/sitemap.xml', 'utf8');
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   const installer = 'BolKe-Type-Setup-' + version + '.exe';
-  const target = 'https://github.com/Shahji-01/GupShup-Liko/releases/download/v' + version + '/' + installer;
+  const target = 'https://github.com/Shahji-01/BolkeType/releases/download/v' + version + '/' + installer;
   await page.route('**/*', (route) => {
     const url = route.request().url();
     if (url === target)

@@ -2,6 +2,7 @@ import * as z from 'zod';
 
 // Public values only. These are bundled with both clients.
 type SupportDestination = {
+  sponsorApi?: boolean;
   checkoutMode?: 'simulation' | 'test';
   upi: string;
   payee: string;
@@ -64,7 +65,7 @@ export function contactURL(d: z.infer<typeof contactSchema>, email = destination
       'mailto:' + email + '?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(message)
     );
   return (
-    'https://github.com/Shahji-01/GupShup-Liko/issues/new?' + new URLSearchParams({ title, body: message })
+    'https://github.com/Shahji-01/BolkeType/issues/new?' + new URLSearchParams({ title, body: message })
   );
 }
 export function checkoutStatus(token: string) {

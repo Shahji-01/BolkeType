@@ -78,8 +78,8 @@ function SponsorRequest({
             I agree to show this name publicly on the landing page.
           </label>
           <small>
-            In your email, add the payment date and reference. Never include a PIN, OTP or bank details. Email{' '}
-            {destination.email} to change or remove your name.
+            Write from your checkout email and include the payment date and payment ID. Never include a PIN,
+            OTP or bank details. Email {destination.email} to change or remove your name.
           </small>
           <button type="button" className="support-action" disabled={!draft} onClick={() => void request()}>
             Review private email ↗
@@ -353,6 +353,12 @@ export function SupportPanel({
           </>
         ) : (
           <small role="status">Contributions aren’t open yet. You can still help by sharing feedback.</small>
+        )}
+        {!desktop && (
+          <small>
+            One-time support. No subscription or physical delivery.{' '}
+            <a href="refunds.html">Refunds and cancellations</a>
+          </small>
         )}
         {error && <small role="alert">{error}</small>}
         {n >= sponsorMinimum &&

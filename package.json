@@ -13,8 +13,14 @@
   "scripts": {
     "checkout:simulate": "node services/checkout/server.mjs --simulate",
     "checkout:test": "node --env-file=.local/razorpay.env services/checkout/server.mjs",
-    "checkout:check": "node --test services/checkout/orders.check.mjs",
+    "checkout:check": "node --test services/checkout/orders.check.mjs services/contributions/ledger.check.mjs",
+    "sponsors": "node --env-file=.local/sponsors.env scripts/sponsors.mjs",
     "site:build": "node scripts/build-site.mjs",
+    "site:cloudflare": "node scripts/build-cloudflare.mjs",
+    "cf:init": "wrangler d1 migrations apply DB --local --config wrangler.local.jsonc",
+    "cf:dev": "wrangler pages dev release/cloudflare --ip 127.0.0.1 --port 8788 --d1 DB --compatibility-date 2026-01-01",
+    "cf:build": "wrangler pages functions build functions --outdir .local/cf-worker --compatibility-date 2026-01-01",
+    "cf:test": "npm run cf:build && node --test services/contributions/cloudflare.check.mjs",
     "site:vercel": "node scripts/build-vercel.mjs",
     "site:test": "node scripts/test-site.mjs",
     "release:check": "node scripts/check-release.mjs",
@@ -44,12 +50,14 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "js-yaml": "^4.3.3",
+    "miniflare": "5.20261208.1",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

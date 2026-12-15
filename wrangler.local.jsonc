@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "bolketype-local",
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bolketype-local",
+      "database_id": "DB",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

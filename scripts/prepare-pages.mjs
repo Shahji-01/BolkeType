@@ -2,7 +2,7 @@ import { readFile, writeFile, copyFile } from 'node:fs/promises';
 import { stageDirectory } from './stage-directory.mjs';
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const installer = 'BolKe-Type-Setup-' + version + '.exe';
-const url = 'https://github.com/Shahji-01/GupShup-Liko/releases/download/v' + version + '/';
+const url = 'https://github.com/Shahji-01/BolkeType/releases/download/v' + version + '/';
 const info = JSON.parse(await readFile('release/website/build.json', 'utf8'));
 if (info.version !== version || info.preview !== false || process.env.BOLKE_LOCAL_CHECKOUT)
   throw Error('Rebuild the current website without local preview or checkout settings.');

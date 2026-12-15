@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 root = Path(__file__).resolve().parents[1]
 src = root / 'apps' / 'vscode'
 pkg = json.loads((src / 'package.json').read_text(encoding='utf-8'))
-folder = 'vercel-extension' if '--vercel' in sys.argv else pkg['version']
+folder = 'web-extension' if '--hosted' in sys.argv else pkg['version']
 out = root / 'release' / folder / f"Byte-Developer-{pkg['version']}.vsix"
 out.parent.mkdir(exist_ok=True, parents=True)
 manifest = f"""<?xml version="1.0" encoding="utf-8"?>
