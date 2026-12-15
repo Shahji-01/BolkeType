@@ -354,12 +354,15 @@ document
   .forEach((el) => reveal.observe(el));
 
 const support = document.getElementById('support-root')!;
+// The deferred support bundle must follow the same release as this script.
+const releaseQuery =
+  document.currentScript instanceof HTMLScriptElement ? new URL(document.currentScript.src).search : '';
 const loadSupport = new IntersectionObserver(
   ([entry]) => {
     if (!entry.isIntersecting) return;
     loadSupport.disconnect();
     const script = document.createElement('script');
-    script.src = 'support.js';
+    script.src = 'support.js' + releaseQuery;
     script.onerror = () => {
       support.textContent = 'Support could not load. Refresh the page to try again.';
     };

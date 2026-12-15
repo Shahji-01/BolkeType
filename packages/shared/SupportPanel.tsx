@@ -111,7 +111,9 @@ export function SupportPanel({
   const [topic, select] = useState<(typeof topics)[number]>('Feedback'),
     [message, write] = useState(''),
     [notice, tell] = useState('');
-  const direct = !desktop && window.location.origin === 'https://bolketype.shahji.dev';
+  const direct =
+    !desktop &&
+    ['https://bolketype.shahji.dev', 'https://bolketype.pages.dev'].includes(window.location.origin);
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
   const delivery = useRef<{ id: string; content: string } | null>(null);

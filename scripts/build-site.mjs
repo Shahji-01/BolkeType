@@ -93,7 +93,13 @@ await stageDirectory(cloudflare ? 'cloudflare' : hosted ? 'vercel' : 'website', 
   if (hosted) {
     const { publishedInstaller } = await import('./published-installer.mjs');
     const release = await publishedInstaller(version);
-    await writePages(out, html, version, filename, release?.digest, release?.bytes, release?.url);
+    const revision = createHash('sha256')
+      .update(await readFile(out + '/demo.js'))
+      .update(await readFile(out + '/support.js'))
+      .digest('hex')
+      .slice(0, 16);
+    const hostedHtml = html.replace('src="demo.js"', 'src="demo.js?v=' + revision + '"');
+    await writePages(out, hostedHtml, version, filename, release?.digest, release?.bytes, release?.url);
     if (cloudflare) {
       const missing = out + '/404.html';
       await writeFile(

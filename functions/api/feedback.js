@@ -6,8 +6,11 @@ export async function onRequest({ request, env }) {
       { received: status === 201 || status === 200 },
       { status, headers: { 'Cache-Control': 'no-store' } },
     );
-  const origin = 'https://bolketype.shahji.dev';
-  if (env.PAYMENT_ENV !== 'production' || new globalThis.URL(request.url).origin !== origin)
+  const origin = new globalThis.URL(request.url).origin;
+  if (
+    env.PAYMENT_ENV !== 'production' ||
+    !['https://bolketype.shahji.dev', 'https://bolketype.pages.dev'].includes(origin)
+  )
     return respond(404);
   if (request.method !== 'POST') return respond(405);
   if (request.headers.get('Origin') !== origin || request.headers.get('Content-Type') !== 'application/json')

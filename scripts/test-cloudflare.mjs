@@ -30,9 +30,12 @@ try {
   page.setDefaultTimeout(6000);
   let calls = 0;
   let attempts = 0;
+  const pagesOrigin = 'https://bolketype.pages.dev';
+  const revisions = new Map();
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
+    if (![origin, pagesOrigin].includes(url.origin)) return route.abort();
+    if (['/demo.js', '/support.js'].includes(url.pathname)) revisions.set(url.pathname, url.search);
     if (['/api/feedback', '/api/admin'].includes(url.pathname)) {
       const req = route.request();
       const result = await mf.dispatchFetch(req.url(), {
@@ -66,6 +69,8 @@ try {
   await page.locator('#support-root').scrollIntoViewIfNeeded();
   await expect(page.locator('.sponsor-wall')).toContainText('Sponsor Example');
   expect(calls).toBe(1);
+  expect(revisions.get('/demo.js')).toMatch(/^\?v=[a-f0-9]{16}$/);
+  expect(revisions.get('/support.js')).toBe(revisions.get('/demo.js'));
   for (const [index, id] of ['y0dHZk3B', 'rIQraf2', 'PjEza86', 'iMXx8hu', 'dKaqphwZ'].entries()) {
     await page.locator('.gift-list button').nth(index).click();
     if (index === 4) await page.getByPlaceholder('Enter amount').fill('555');
@@ -93,6 +98,12 @@ try {
   await expect(page.locator('#messages')).toContainText('Private question <sample>');
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect(page.locator('#mailTitle')).toContainText('0 open');
+  await page.goto(pagesOrigin + '/#support');
+  await page.locator('#support-root').scrollIntoViewIfNeeded();
+  await message.fill('Test from Pages');
+  await send.click();
+  await expect(page.getByText(/Message received/)).toBeVisible();
+  expect(await db.prepare('SELECT count(*) AS n FROM support_messages').first('n')).toBe(2);
   console.log('Feedback through the compiled Worker, failed response, deduplicated retry and inbox passed.');
   console.log('Lazy sponsor wall, five hosted destinations and refund policy passed.');
 } finally {
