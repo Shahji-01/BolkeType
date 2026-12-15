@@ -10,9 +10,9 @@
 
 **Text did not paste:** first place your cursor in the destination and start with the global shortcut. Main-window recording has no external destination. If focus cannot be verified, use Copy and paste manually. When preserving rich clipboard content, short single-line results use direct Unicode input. Recognized terminals and multiline results require manual copy. Elevated apps can reject input. Never assume a successful input dispatch proves the target accepted text.
 
-**Shortcut unavailable:** open Settings → Shortcuts & insertion, choose available keys, then Save settings. The app can still record from the Home button if another program owns one of its shortcuts. Quit older GupShup Likho builds from the system tray before running a newer one. Escape is reserved while recording/processing. Hold Ctrl+Alt+Space for push-to-talk. Ctrl+Shift+Space starts and stops hands-free recording.
+**Shortcut unavailable:** open Settings → Shortcuts & insertion, choose available keys, then Save settings. The app can still record from the Home button if another program owns one of its shortcuts. Quit older BolKe Type builds from the system tray before running a newer one. Escape is reserved while recording/processing. Hold Ctrl+Alt+Space for push-to-talk. Ctrl+Shift+Space starts and stops hands-free recording.
 
-**Floating failure message** — Press ×, Close or Escape to discard the failed audio. The message also hides on its own after eight seconds and keeps Retry in the main window. On an older build, open GupShup Likho from the system tray to hide the popup, then choose Quit in the tray menu before launching the updated version.
+**Floating failure message** — Press ×, Close or Escape to discard the failed audio. The message also hides on its own after eight seconds and keeps Retry in the main window. On an older build, open BolKe Type from the system tray to hide the popup, then choose Quit in the tray menu before launching the updated version.
 
 **Cloud request blocked:** explicitly disable local-only mode, save a key in Providers, test the connection and select an available model. Cloud transcription and enhancement are separate choices. Configure rates if using a nonzero estimated monthly limit.
 

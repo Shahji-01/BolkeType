@@ -61,6 +61,11 @@ class Storage:
                             tuple(item[k] for k in fields))
         return item
 
+    def revisions(self, ident: str) -> list[dict[str, Any]]:
+        with self.lock:
+            return [dict(row) for row in self.db.execute(
+                'SELECT original,created FROM corrections WHERE dictation_id=? ORDER BY id DESC LIMIT 50', (ident,))]
+
     def edit(self, ident: str, text: str) -> None:
         with self.lock, self.db:
             row = self.db.execute('SELECT final FROM dictations WHERE id=?', (ident,)).fetchone()

@@ -1,9 +1,28 @@
+import { contactURL, paymentTarget } from '../../../packages/shared/support';
+import { searchNotes } from './search';
+import { SpeechStream, voiceEdit } from '../../../packages/shared/flow';
+import {
+  beginCheckpoint,
+  checkpoint,
+  clearRecovery,
+  finishCheckpoint,
+  listRecovery,
+  recover,
+} from './recovery';
+import { stopPhrase } from './plan';
+import { voiceStyle, type Style } from '../../../packages/shared/studio';
+import { library } from './library';
+import { readSelection } from './selection';
+import { describeScreen } from './tasks';
+import os from 'node:os';
+import { existsSync, mkdirSync } from 'node:fs';
 import { Speaker, voices } from './speaker';
 import { installedApps } from './tasks';
 import { checkUpdates } from './updates';
 import { Assistant } from './assistant';
 import {
   app,
+  shell,
   BrowserWindow,
   clipboard,
   dialog,
@@ -20,7 +39,13 @@ import {
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { operations, providerIds, type AppEvent, type Settings } from '../../../packages/shared/contracts';
+import {
+  operations,
+  providerIds,
+  type AppEvent,
+  type Settings,
+  type Health,
+} from '../../../packages/shared/contracts';
 import { PushShortcut, pushKeys } from './push';
 import { ByteWindow } from './byte';
 import { Controller } from './controller';
@@ -29,8 +54,17 @@ import { Vault } from './vault';
 import { testProvider } from './providers';
 import { SafeLog } from './logging';
 
-app.setName('GupShup Likho');
+app.setName('BolKe Type');
 if (process.env.GUPSHUP_TEST_DATA) app.setPath('userData', path.resolve(process.env.GUPSHUP_TEST_DATA));
+else if (process.argv.includes('--portable')) {
+  const dir = path.join(path.dirname(process.execPath), 'GupShupData');
+  mkdirSync(dir, { recursive: true });
+  app.setPath('userData', dir);
+} else {
+  // Existing installations keep their local models, transcripts and preferences in place.
+  const previous = path.join(app.getPath('appData'), 'GupShup Likho');
+  if (existsSync(previous)) app.setPath('userData', previous);
+}
 const gotLock = app.requestSingleInstanceLock();
 let main: BrowserWindow;
 let overlay: BrowserWindow;
@@ -38,14 +72,104 @@ let byte: ByteWindow;
 let tray: Tray;
 let controller: Controller;
 let assistant: Assistant;
+let selection: { pid: number; handle: number; text: string; expires: number } | undefined;
+let focusTimer: ReturnType<typeof setTimeout> | undefined;
+let focusUntil = 0;
+let musicUntil = 0;
+let musicTimer: ReturnType<typeof setTimeout> | undefined;
+let previewing = false;
+let streaming = new SpeechStream();
+function storeAudio(session: number, audio: ArrayBuffer) {
+  if (
+    !locked &&
+    session === controller.session &&
+    !controller.settings.studio.privateSession &&
+    controller.settings.studio.recover &&
+    !controller.snapshot.assistant &&
+    controller.settings.speechProvider === 'local' &&
+    ['RECORDING', 'STOPPING'].includes(controller.machine.state)
+  ) {
+    try {
+      checkpoint(audio);
+    } catch {
+      controller.snapshot.warning = 'Recording recovery failed. Check disk space and Windows encryption.';
+    }
+  }
+}
+function look() {
+  const { skin, motion, accessory } = controller.settings.studio;
+  byte.send({
+    type: 'studio.look',
+    skin,
+    motion,
+    accessory:
+      focusUntil > Date.now()
+        ? 'Glasses'
+        : musicUntil > Date.now() && accessory === 'Auto'
+          ? 'Headphones'
+          : accessory,
+  });
+}
+function openStudio(text: string, message: string, preview?: string) {
+  show();
+  main.webContents.send('gupshup:event', { type: 'studio.open', text, message, preview });
+}
+async function rewriteSelection(style?: Style, pid?: number, signal?: AbortSignal, command?: string) {
+  if (
+    locked ||
+    (!style && controller.machine.active) ||
+    assistant.busy ||
+    controller.settings.bytePermission === 'restricted'
+  )
+    return;
+  selection = undefined;
+  const target = await service.call<{ pid: number; handle: number; terminal?: boolean }>('native.capture');
+  if (
+    (style && (!pid || pid !== target.pid)) ||
+    !target.handle ||
+    target.pid === process.pid ||
+    target.terminal
+  )
+    return openStudio('', 'Select text in a supported editor first.');
+  const ok = await dialog.showMessageBox({
+    message: 'Read selected text for local editing?',
+    detail: 'Byte will read up to 10,000 characters. Review the result before replacing your selection.',
+    buttons: ['Cancel', 'Read selection'],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (ok.response !== 1 || locked || signal?.aborted) return;
+  const text = await readSelection(target.pid, AbortSignal.timeout(6500));
+  if (locked) return;
+  if (signal?.aborted) return;
+  const preview =
+    command && text
+      ? voiceEdit(text, command)
+      : style && text
+        ? await controller.transform(text, style)
+        : undefined;
+  if (command && !preview)
+    throw Error('Select a longer passage. Voice editing cannot clear the entire selection.');
+  if (locked || signal?.aborted) return;
+  if (text) selection = { ...target, text, expires: Date.now() + 120000 };
+  openStudio(
+    text,
+    text
+      ? 'Review your rewrite. The selection expires after two minutes.'
+      : 'No accessible selection. Paste the text here.',
+    preview,
+  );
+}
 let speaking = false;
 let locked = false,
+  conversationEpoch = 0,
   wakeBusy = false,
   spokenPrefix = '',
   streamMuted = false;
 function partial(text: string) {
   if (quitting || locked) return;
   main.webContents.send('gupshup:event', { type: 'assistant.partial', text });
+  if (/^[1-5]\. /.test(text)) return;
   if (!text || streamMuted || spokenPrefix || !controller.settings.byteSpeak) return;
   const sentence = text.match(/^.{16,360}?[.!?।](?=\s)/s)?.[0];
   if (sentence) {
@@ -65,8 +189,8 @@ const speaker = new Speaker(
       updateEscape();
     }
   },
-  (duration, text) => {
-    byte.send({ type: 'assistant.speaking', active: true });
+  (duration, text, levels) => {
+    byte.send({ type: 'assistant.speaking', active: true, levels });
     if (byte.preferences.visible && !byte.matchesCaption(text)) byte.showCaption(text, true);
     byte.startCaption(duration);
     updateEscape();
@@ -115,6 +239,7 @@ const trusted = (url: string) =>
     : url.split('#')[0] === pathToFileURL(rendererFile).href;
 const iconPath = path.join(app.getAppPath(), 'assets', 'icon.png');
 function show() {
+  if (main.isMinimized()) main.restore();
   main.show();
   main.focus();
 }
@@ -122,6 +247,7 @@ function syncOverlay() {
   if (quitting || !overlay || overlay.isDestroyed()) return;
   if (
     (controller.snapshot.assistant && controller.snapshot.state === 'COMPLETED') ||
+    controller.settings.studio.invisible ||
     byte?.preferences.visible ||
     main.isFocused() ||
     ['IDLE', 'CANCELLED'].includes(controller.machine.state)
@@ -131,15 +257,67 @@ function syncOverlay() {
 }
 let lastSoundState: string | undefined;
 function emit(event: AppEvent) {
+  if (
+    event.type === 'record:start' &&
+    event.settings.studio.dodge &&
+    controller.caret &&
+    controller.snapshot.hold !== 'byte'
+  )
+    byte?.avoid(screen.screenToDipPoint(controller.caret));
+  if (
+    event.type === 'live' &&
+    byte?.preferences.visible &&
+    controller.settings.studio.bytePreview &&
+    !controller.settings.studio.privateSession &&
+    event.text.trim()
+  )
+    byte.live(event.text);
   byte?.send(event);
   for (const window of [main, overlay])
     if (window && !window.isDestroyed()) window.webContents.send('gupshup:event', event);
+  if (
+    event.type === 'record:start' &&
+    event.settings.studio.ghost &&
+    controller.caret &&
+    !overlay.isDestroyed()
+  ) {
+    const p = screen.screenToDipPoint(controller.caret),
+      a = screen.getDisplayNearestPoint(p).workArea;
+    overlay.setPosition(
+      Math.max(a.x, Math.min(p.x, a.x + a.width - 440)),
+      Math.max(a.y, p.y + 165 > a.y + a.height ? p.y - 160 : p.y + 10),
+    );
+  }
   if (event.type === 'state') {
     log?.write('dictation_state', { state: event.snapshot.state, duration: event.snapshot.duration });
     clearTimeout(overlayTimer);
     const state = event.snapshot.state;
+    if (state === 'CANCELLED' || state === 'COMPLETED' || state === 'IDLE') {
+      try {
+        finishCheckpoint();
+      } catch {
+        log?.write('recovery_cleanup_failed');
+      }
+    }
     if (state === 'INITIALIZING') {
+      beginCheckpoint();
+      streaming = new SpeechStream();
+      if (
+        (controller.settings.studio.nearCursor || controller.settings.studio.ghost) &&
+        !overlay.isDestroyed()
+      ) {
+        const p = screen.getCursorScreenPoint(),
+          a = screen.getDisplayNearestPoint(p).workArea;
+        overlay.setPosition(
+          Math.max(a.x, Math.min(p.x - 220, a.x + a.width - 440)),
+          Math.max(a.y, Math.min(p.y + 24, a.y + a.height - 150)),
+        );
+      } else if (!overlay.isDestroyed()) {
+        const a = screen.getPrimaryDisplay().workArea;
+        overlay.setPosition(Math.round(a.x + (a.width - 440) / 2), a.y + a.height - 175);
+      }
       stopSpeech();
+      if (event.snapshot.assistant) speaker.prepare(controller.settings);
       streamMuted = false;
     }
     if (state === 'FAILED' || state === 'CANCELLED') {
@@ -174,16 +352,16 @@ function emit(event: AppEvent) {
       !byte.preferences.visible &&
       !main.isVisible()
     )
-      new Notification({ title: 'GupShup Likho', body: 'Your dictation is ready.' }).show();
+      new Notification({ title: 'BolKe Type', body: 'Your dictation is ready.' }).show();
   }
 }
 function updateTray() {
   if (!tray || !controller) return;
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open GupShup Likho', click: show },
+      { label: 'Open BolKe Type', click: show },
       {
-        label: byte.preferences.visible ? 'Hide Byte' : 'Show Byte',
+        label: (byte.preferences.visible ? 'Hide ' : 'Show ') + byte.preferences.companion,
         click: () => byte.set({ ...byte.preferences, visible: !byte.preferences.visible }),
       },
       {
@@ -237,6 +415,26 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
       },
     ],
   ];
+  if (settings.rewriteShortcut)
+    bindings.push([
+      settings.rewriteShortcut,
+      () => void rewriteSelection().catch(() => openStudio('', 'Could not read the selection.')),
+    ]);
+  if (settings.centerShortcut)
+    bindings.push([
+      settings.centerShortcut,
+      () => {
+        if (!locked) {
+          show();
+          emit({ type: 'palette' });
+        }
+      },
+    ]);
+  if (settings.undoShortcut)
+    bindings.push([
+      settings.undoShortcut,
+      () => void controller.undo().catch((e) => new Notification({ title: 'Undo', body: e.message }).show()),
+    ]);
   if (settings.pushShortcut) {
     const keys = pushKeys(settings.pushShortcut);
     bindings.push([settings.pushShortcut, () => void push.press(keys)]);
@@ -250,7 +448,17 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
     bindings.push([
       key,
       () => {
-        if (!assistant.busy && !capturingShortcut) void push.press(keys, mode);
+        if (capturingShortcut || locked) return;
+        if (
+          assistant.busy &&
+          (speaking || (controller.snapshot.assistant && controller.machine.state === 'ENHANCING'))
+        ) {
+          assistant.cancel();
+          if (controller.machine.active) controller.cancel();
+          stopSpeech();
+          partial('');
+        } else if (assistant.busy) return;
+        void push.press(keys, mode);
       },
     ]);
   }
@@ -271,6 +479,9 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
   const old = previous && [
     previous.shortcut,
     previous.openShortcut,
+    previous.undoShortcut,
+    previous.centerShortcut,
+    previous.rewriteShortcut,
     previous.pasteShortcut,
     previous.pushShortcut,
     previous.chatShortcut,
@@ -314,7 +525,7 @@ function createWindow(floating = false) {
         }
       : {}),
     show: false,
-    title: 'GupShup Likho',
+    title: 'BolKe Type',
     icon: iconPath,
     backgroundColor: '#12152c',
     webPreferences: {
@@ -341,11 +552,45 @@ function createWindow(floating = false) {
     });
   }
   if (!floating) {
+    // Chromium reports the document as visible even in the tray when throttling
+    // is disabled for audio capture. Tell the renderer the native window state.
+    const visibility = (visible: boolean) => {
+      if (!quitting && !window.webContents.isDestroyed())
+        window.webContents.send('gupshup:event', { type: 'window.visibility', visible });
+    };
+    window.on('hide', () => visibility(false));
+    window.on('minimize', () => visibility(false));
+    window.on('show', () => visibility(!window.isMinimized()));
+    window.on('restore', () => visibility(window.isVisible()));
+    window.webContents.on('did-finish-load', () => visibility(window.isVisible() && !window.isMinimized()));
     window.on('focus', () => overlay?.hide());
     window.on('blur', endShortcutCapture);
     window.on('hide', endShortcutCapture);
     window.webContents.on('did-start-loading', endShortcutCapture);
-    window.webContents.on('render-process-gone', endShortcutCapture);
+    let lastCrash = 0;
+    window.webContents.on('render-process-gone', () => {
+      endShortcutCapture();
+      if (quitting || window.isDestroyed()) return;
+      conversationEpoch++;
+      assistant?.cancel();
+      stopSpeech();
+      push?.stop();
+      // Detach any encrypted checkpoint before cancellation cleans up this session.
+      beginCheckpoint();
+      if (controller?.machine.active) controller.cancel();
+      log.write('renderer_interrupted');
+      if (Date.now() - lastCrash < 30000) {
+        new Notification({
+          title: 'BolKe Type paused',
+          body: 'Quit and reopen the app to recover interrupted recordings in Studio.',
+        }).show();
+        return;
+      }
+      lastCrash = Date.now();
+      setTimeout(() => {
+        if (!quitting && !window.isDestroyed()) window.reload();
+      }, 400);
+    });
     window.on('blur', () => {
       if (controller?.machine.active) syncOverlay();
     });
@@ -376,14 +621,43 @@ async function saveExport(value: unknown, filename: string) {
 async function setup() {
   log = new SafeLog(path.join(app.getPath('userData'), 'logs'));
   log.write('application_start');
+  try {
+    listRecovery();
+  } catch {
+    log.write('recovery_cleanup_failed');
+  }
   const vault = new Vault(path.join(app.getPath('userData'), 'credentials'));
-  controller = new Controller(service, vault, emit, (mode, text, signal, pid) =>
-    assistant.run(mode, text, signal, pid),
-  );
+  controller = new Controller(service, vault, emit, (mode, text, signal, pid) => {
+    if (
+      mode === 'actions' &&
+      controller.settings.bytePermission !== 'restricted' &&
+      /^undo (that|last insertion|last dictation)[.!?।]*$/i.test(text)
+    )
+      return controller.undo(signal);
+    if (
+      mode === 'actions' &&
+      controller.settings.bytePermission !== 'restricted' &&
+      /^(?:(?:delete|erase|remove) (?:the )?last (?:sentence|word|line|paragraph)[.!?।]*$|(?:change|replace) .+ (?:to|with) .+)/i.test(
+        text,
+      )
+    )
+      return rewriteSelection('Original', pid, signal, text);
+    const style = voiceStyle(text);
+    if (style && controller.settings.bytePermission !== 'restricted')
+      return rewriteSelection(style, pid, signal);
+    return assistant.run(mode, text, signal, pid);
+  });
+  controller.onBattery = () => powerMonitor.isOnBatteryPower();
   assistant = new Assistant(
     controller,
     (reply, focus) => {
       if (quitting) return;
+      if (reply.answer.includes('Media key sent:')) {
+        clearTimeout(musicTimer);
+        musicUntil = Date.now() + 8000;
+        look();
+        musicTimer = setTimeout(look, 8100);
+      }
       const bubble = byte.preferences.visible && !reply.draft;
       if (focus && !bubble) {
         show();
@@ -419,9 +693,13 @@ async function setup() {
   );
   push = new PushShortcut(controller, service);
   const stopOnLock = () => {
+    conversationEpoch++;
     locked = true;
+    selection = undefined;
     main.webContents.send('gupshup:event', { type: 'assistant.lock', locked });
     assistant.cancel();
+    assistant.forgetContext();
+    speaker.dispose();
     main.webContents.send('gupshup:event', { type: 'assistant.partial', text: '' });
     stopSpeech();
     if (controller.machine.active) controller.cancel();
@@ -462,6 +740,14 @@ async function setup() {
     devUrl ? devUrl + '/#byte' : pathToFileURL(rendererFile).href + '#byte',
     (settings) => {
       show();
+      if (settings === 'palette') {
+        emit({ type: 'palette' });
+        return;
+      }
+      if (settings === 'studio') {
+        emit({ type: 'navigate', page: 'Studio' });
+        return;
+      }
       emit({ type: 'navigate', page: settings === 'assistant' ? 'Byte' : settings ? 'Settings' : 'Home' });
     },
     (event) => {
@@ -472,10 +758,35 @@ async function setup() {
     updateEscape,
   );
   tray = new Tray(nativeImage.createFromPath(iconPath));
-  tray.setToolTip('GupShup Likho');
+  tray.setToolTip('BolKe Type');
   tray.on('double-click', show);
-  let initialized = controller.initialize().then(() => {
+  const initializeEngine = async () => {
+    try {
+      await controller.initialize();
+    } catch (error) {
+      if (quitting || !/exit|timed out|fetch failed/i.test(String(error))) throw error;
+      log.write('engine_start_retry');
+      await service.restart();
+      await controller.initialize();
+    }
+  };
+  let preparingModel = '';
+  let initialized = initializeEngine().then(() => {
     log.write('service_ready');
+    controller.warm();
+    setInterval(() => {
+      if (
+        !quitting &&
+        controller.settings.studio.idleUnload &&
+        service.speechIdleMs >= 600000 &&
+        !controller.machine.active &&
+        !wakeBusy &&
+        !assistant.busy &&
+        !speaking
+      ) {
+        void service.call('model.unload').catch(() => log.write('idle_unload_failed'));
+      }
+    }, 30000).unref();
     if (controller.settings.autoUpdate) void checkUpdates();
     setInterval(() => {
       if (controller.settings.autoUpdate) void checkUpdates();
@@ -507,6 +818,8 @@ async function setup() {
           throw new Error('Untrusted companion');
         switch (action) {
           case 'byte.ready':
+            look();
+            byte.send({ type: 'byte.preferences', value: byte.preferences });
             byte.send({ type: 'state', snapshot: controller.snapshot });
             break;
           case 'byte.menu':
@@ -574,6 +887,9 @@ async function setup() {
         await service.restart();
         initialized = controller.initialize();
         await initialized;
+        controller.warm();
+        byte.sync();
+        updateTray();
         restoreBindings();
         log.write('service_restarted');
         return { ok: true, value: true };
@@ -581,44 +897,362 @@ async function setup() {
       await initialized;
       let value: unknown;
       switch (action) {
+        case 'studio.transform': {
+          const d = operations['studio.transform'].parse(data);
+          value = await controller.transform(d.text, d.style);
+          break;
+        }
+        case 'studio.accept': {
+          const target = selection;
+          if (!target || target.expires < Date.now() || locked || controller.machine.active)
+            throw Error('Selection unavailable. Copy the result instead.');
+          const { text } = operations['studio.accept'].parse(data);
+          main.minimize();
+          try {
+            let verified = false,
+              matched = false;
+            const deadline = Date.now() + 3500;
+            while (Date.now() < deadline && !locked && selection === target && !controller.machine.active) {
+              await new Promise((resolve) => setTimeout(resolve, 120));
+              const current = await service.call<{ pid: number; handle: number }>('native.capture');
+              if (current.handle !== target.handle || current.pid !== target.pid) continue;
+              matched = true;
+              const selected = await readSelection(target.pid, AbortSignal.timeout(3500));
+              if (selected && selected !== target.text) break;
+              if (selected === target.text) {
+                verified = true;
+                break;
+              }
+            }
+            if (!verified || locked || selection !== target || controller.machine.active)
+              throw Error(
+                matched
+                  ? 'The selection is no longer readable. Copy the preview instead.'
+                  : 'The destination did not regain focus. Nothing replaced.',
+              );
+            const warning = await controller.insert(text, target, false, target.text);
+            if (warning) throw Error(warning);
+            selection = undefined;
+          } catch (e) {
+            main.restore();
+            show();
+            throw e;
+          }
+          break;
+        }
+        case 'studio.checkpoint': {
+          const d = operations['studio.checkpoint'].parse(data);
+          storeAudio(d.session, d.audio);
+          break;
+        }
+        case 'studio.recover': {
+          const d = operations['studio.recover'].parse(data);
+          const s = controller.settings;
+          if (locked || controller.machine.active || !s.studio.recover)
+            throw Error('Recovery unavailable during recording or while disabled.');
+          if (d.action === 'list') value = listRecovery();
+          else if (!d.id) throw Error('Choose a recording.');
+          else if (d.action === 'delete') {
+            clearRecovery(d.id);
+            value = listRecovery();
+          } else {
+            const result = await service.call<{ text: string }>('transcribe', {
+              audio: recover(d.id),
+              options: {
+                localModel: s.localModel,
+                device: s.device,
+                language: s.studio.codeSwitch ? 'auto' : s.studio.region || s.language,
+                byteInput:
+                  s.studio.mixed && !s.studio.codeSwitch && !s.studio.region ? 'hinglish' : undefined,
+                beamSize: 2,
+                vad: true,
+              },
+            });
+            if (locked || !controller.settings.studio.recover) throw Error('Recovery stopped.');
+            if (!result.text.trim()) throw Error('No speech detected.');
+            value = result.text;
+          }
+          break;
+        }
+        case 'studio.phrase': {
+          const { session, audio, offset } = operations['studio.phrase'].parse(data);
+          if (!locked) value = await controller.phrase(session, Buffer.from(audio), offset);
+          break;
+        }
+        case 'studio.live': {
+          const d = operations['studio.live'].parse(data);
+          const s = controller.settings;
+          if (
+            locked ||
+            previewing ||
+            !s.studio.live ||
+            s.speechProvider !== 'local' ||
+            controller.snapshot.assistant ||
+            d.session !== controller.session ||
+            controller.machine.state !== 'RECORDING'
+          )
+            break;
+          previewing = true;
+          try {
+            if (s.studio.fast) {
+              await controller.stream(d.session, Buffer.from(d.audio), d.seconds);
+              break;
+            }
+            const lang = s.modeConfigs[s.mode].language;
+            const result = await service.call<{ text: string; timeline: { word: string; end: number }[] }>(
+              'preview',
+              {
+                audio: Buffer.from(d.audio).toString('base64'),
+                options: {
+                  localModel: s.localModel,
+                  device: s.device,
+                  language: s.studio.codeSwitch
+                    ? 'auto'
+                    : s.studio.region || (lang === 'auto' ? s.language : lang),
+                  quick: true,
+                  stream: d.seconds >= 9,
+                  byteInput:
+                    s.studio.mixed && !s.studio.codeSwitch && !s.studio.region ? 'hinglish' : undefined,
+                  terms: (s.studio.privateSession ? '' : s.studio.terms)
+                    .split(/[,\n]/)
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                  beamSize: 1,
+                  vad: s.vad,
+                },
+              },
+            );
+            if (d.session === controller.session && controller.machine.state === 'RECORDING')
+              emit({
+                type: 'live',
+                text: streaming.append(
+                  Math.max(0, d.seconds - (d.audio.byteLength - 44) / 32000),
+                  d.seconds,
+                  result.timeline ?? [],
+                  result.text,
+                ),
+              });
+          } finally {
+            previewing = false;
+          }
+          break;
+        }
+        case 'studio.meeting': {
+          if (locked) throw Error('Session locked.');
+          const s = controller.settings;
+          const { audio, translate } = operations['studio.meeting'].parse(data);
+          value = await service.call('transcribe', {
+            audio: Buffer.from(audio).toString('base64'),
+            options: {
+              localModel: s.localModel,
+              device: s.device,
+              language: translate ? 'auto' : s.language,
+              translate,
+              beamSize: 2,
+              vad: true,
+            },
+          });
+          break;
+        }
+        case 'studio.records':
+          value = library(operations['studio.records'].parse(data));
+          break;
+        case 'studio.memory':
+          if (assistant.busy) throw Error('Finish the current request first.');
+          value = assistant.managePreferences(operations['studio.memory'].parse(data));
+          break;
+        case 'studio.export':
+          value = await saveExport(operations['studio.export'].parse(data).text, 'byte-note.json');
+          break;
+        case 'studio.revise': {
+          if (locked || controller.machine.active)
+            throw Error('Finish recording and unlock the desktop first.');
+          const d = operations['studio.revise'].parse(data);
+          value = await controller.revise(
+            d.text,
+            d.request,
+            AbortSignal.timeout(controller.settings.timeoutSeconds * 1000),
+          );
+          break;
+        }
+        case 'studio.sample': {
+          if (locked || controller.machine.active) throw Error('Finish dictation before testing your voice.');
+          const d = operations['studio.sample'].parse(data);
+          const started = Date.now();
+          const result = await service.call<{ text: string }>('transcribe', {
+            audio: Buffer.from(d.audio).toString('base64'),
+            options: {
+              localModel: d.model,
+              device: d.device,
+              language: d.language,
+              quick: true,
+              beamSize: 1,
+              vad: true,
+            },
+          });
+          if (locked) throw Error('Session locked.');
+          value = { text: result.text, ms: Date.now() - started };
+          break;
+        }
+        case 'studio.hardware':
+          value = {
+            ...controller.metrics,
+            battery: powerMonitor.isOnBatteryPower(),
+            ram: Math.round(os.totalmem() / 1073741824),
+            cores: os.cpus().length,
+            focusUntil,
+          };
+          break;
+        case 'studio.focus': {
+          const { minutes } = operations['studio.focus'].parse(data);
+          clearTimeout(focusTimer);
+          focusUntil = minutes ? Date.now() + 60000 * minutes : 0;
+          if (minutes)
+            focusTimer = setTimeout(() => {
+              focusUntil = 0;
+              look();
+              new Notification({ title: 'Focus session complete', body: 'Time for a break.' }).show();
+            }, 60000 * minutes);
+          look();
+          value = focusUntil;
+          break;
+        }
+        case 'studio.vision': {
+          if (locked || controller.settings.bytePermission === 'restricted')
+            throw Error('Screen access is restricted.');
+          const { task, images } = operations['studio.vision'].parse(data);
+          const wasVisible = main.isVisible();
+          try {
+            value = await describeScreen(
+              controller,
+              async (message, detail, button) => {
+                const ok =
+                  (
+                    await dialog.showMessageBox({
+                      message,
+                      detail,
+                      buttons: ['Cancel', button || 'Allow'],
+                      defaultId: 0,
+                      cancelId: 0,
+                    })
+                  ).response === 1 && !locked;
+                if (ok && !images.length && wasVisible) {
+                  main.hide();
+                  await new Promise((r) => setTimeout(r, 350));
+                }
+                return ok && !locked;
+              },
+              AbortSignal.timeout(120000),
+              undefined,
+              task,
+              images,
+            );
+          } finally {
+            if (!images.length && wasVisible && !locked && !quitting) show();
+          }
+          break;
+        }
         case 'updates.check':
           value = await checkUpdates();
           break;
         case 'assistant.apps':
           value = (await installedApps(AbortSignal.timeout(15000))).map((a) => a.Name);
           break;
+        case 'support.contact':
+          if (locked) throw Error('Unlock your device first.');
+          await shell.openExternal(contactURL(operations['support.contact'].parse(data)));
+          break;
+        case 'support.payment': {
+          const target = paymentTarget(operations['support.payment'].parse(data).amount);
+          if (locked || target?.kind !== 'web') throw Error('Payment page unavailable.');
+          await shell.openExternal(target.url);
+          break;
+        }
+        case 'studio.search':
+          if (locked) throw Error('Session locked.');
+          value = await searchNotes(operations['studio.search'].parse(data).query);
+          break;
+        case 'studio.read': {
+          const { text } = operations['studio.read'].parse(data);
+          if (locked || assistant.busy || controller.machine.active)
+            throw Error('Finish recording or unlock your device first.');
+          stopSpeech();
+          speaker.enqueue(text, { ...controller.settings, byteSpeak: true });
+          break;
+        }
+        case 'assistant.endConversation':
+          conversationEpoch++;
+          assistant.endConversation();
+          stopSpeech();
+          break;
         case 'assistant.listen': {
+          const epoch = conversationEpoch;
           const s = controller.settings;
+          const {
+            audio,
+            conversation = false,
+            interrupt = false,
+          } = operations['assistant.listen'].parse(data);
           const idle = () =>
             !locked &&
             !quitting &&
-            !speaking &&
+            (interrupt ? s.byteInterrupt && speaking : !speaking) &&
             !assistant.busy &&
             !controller.machine.active &&
             s === controller.settings &&
-            s.byteWake &&
+            (conversation
+              ? epoch === conversationEpoch && main.isFocused() && !!s.byteOllamaModel
+              : s.byteWake) &&
             s.localOnly &&
             s.speechProvider === 'local';
           if (!idle() || wakeBusy) break;
           wakeBusy = true;
           try {
-            const { audio } = operations['assistant.listen'].parse(data);
             const heard = await service.call<{ text: string }>('transcribe', {
               audio: Buffer.from(audio).toString('base64'),
               options: {
                 localModel: s.localModel,
                 device: s.device,
                 language: 'auto',
+                byteInput: s.byteInput,
                 beamSize: 1,
+                quick: conversation,
                 vad: true,
               },
             });
             if (!idle()) break;
+            if (interrupt) {
+              if (
+                stopPhrase(heard.text) ||
+                (conversation && /^(?:pause|stop|ruko|रुको)[.!?।]*$/i.test(heard.text.trim()))
+              )
+                stopSpeech();
+              break;
+            }
+            if (conversation) {
+              const text = heard.text.trim();
+              if (!text) break;
+              if (
+                /^(?:stop(?: conversation| listening)?|goodbye(?: byte)?|bye byte|bas karo|बस करो)[.?!।]*$/i.test(
+                  text,
+                )
+              ) {
+                value = 'stop';
+                assistant.endConversation();
+                break;
+              }
+              streamMuted = false;
+              speaker.prepare(s);
+              await assistant.converse(text);
+              value = true;
+              break;
+            }
             const match = heard.text
               .trim()
               .match(/^(?:hey[,\s]+(?:byte|bite)|हे[,\s]+बाइट)(?:[ ,.!?।]+|$)(.*)$/i);
             if (!match) break;
             streamMuted = false;
+            speaker.prepare(s);
             try {
               await assistant.run('chat', match[1] || 'Hello Byte');
             } catch (error) {
@@ -632,25 +1266,50 @@ async function setup() {
           }
           break;
         }
-        case 'init':
+        case 'model.download': {
+          const { name } = operations['model.download'].parse(data);
+          value = await service.call(action, data);
+          preparingModel = name;
+          break;
+        }
+        case 'health': {
+          const health = await service.call<Health>('health');
+          if (preparingModel && health.model.download.state !== 'downloading' && !controller.machine.active) {
+            if (
+              controller.settings.localModel === preparingModel &&
+              health.model.available.includes(preparingModel)
+            )
+              controller.warm();
+            preparingModel = '';
+          }
+          value = health;
+          break;
+        }
+        case 'init': {
+          const [history, vocabulary, health, usage, keys] = await Promise.all([
+            service.call('history.list'),
+            service.call('vocabulary.list'),
+            service.call('health'),
+            service.call('usage.list'),
+            Promise.all(providerIds.map(async (id) => [id, await vault.has(id)] as const)),
+          ]);
           value = {
             settings: controller.settings,
             snapshot: controller.snapshot,
-            history: await service.call('history.list'),
-            vocabulary: await service.call('vocabulary.list'),
-            health: await service.call('health'),
-            usage: await service.call('usage.list'),
-            keys: Object.fromEntries(
-              await Promise.all(providerIds.map(async (id) => [id, await vault.has(id)])),
-            ),
+            history,
+            vocabulary,
+            health,
+            usage,
+            keys: Object.fromEntries(keys),
             version: app.getVersion(),
             shortcutError,
             diagnostics: log.recent,
           };
           break;
+        }
         case 'assistant.press': {
           if (assistant.busy || controller.machine.active) throw Error('Finish the current request first.');
-          controller.press('button', operations['assistant.press'].parse(data).mode);
+          value = controller.press('button', operations['assistant.press'].parse(data).mode);
           break;
         }
         case 'assistant.reminders':
@@ -662,6 +1321,12 @@ async function setup() {
         case 'assistant.voices':
           value = await voices();
           break;
+        case 'assistant.cancel':
+          assistant.cancel();
+          if (controller.machine.active && controller.snapshot.assistant) controller.cancel();
+          stopSpeech();
+          partial('');
+          break;
         case 'assistant.stop':
           stopSpeech();
           break;
@@ -669,6 +1334,7 @@ async function setup() {
           if (controller.machine.active) throw Error('Finish recording first.');
           const { mode, text } = operations['assistant.ask'].parse(data);
           stopSpeech();
+          speaker.prepare(controller.settings);
           streamMuted = false;
           try {
             await assistant.run(mode, text);
@@ -712,6 +1378,9 @@ async function setup() {
             throw new Error('Finish or cancel dictation before changing settings.');
           const next = data as Settings;
           const changed =
+            next.rewriteShortcut !== controller.settings.rewriteShortcut ||
+            next.centerShortcut !== controller.settings.centerShortcut ||
+            next.undoShortcut !== controller.settings.undoShortcut ||
             next.chatShortcut !== controller.settings.chatShortcut ||
             next.actionShortcut !== controller.settings.actionShortcut ||
             next.shortcutMode !== controller.settings.shortcutMode ||
@@ -727,10 +1396,23 @@ async function setup() {
             throw error;
           }
           if (!changed && shortcutError) restoreBindings();
-          if (!next.byteSpeak) stopSpeech();
+          assistant.forgetContext();
+          if (!next.byteSpeak || next.byteVoice !== controller.settings.byteVoice) speaker.dispose();
           if (!next.byteRemember && controller.settings.byteRemember) assistant.clear();
           if (next.autoUpdate && !controller.settings.autoUpdate) void checkUpdates();
+          if (!next.studio.recover && controller.settings.studio.recover) clearRecovery();
+          const preheat =
+            next.studio.warm &&
+            (!controller.settings.studio.warm ||
+              next.localModel !== controller.settings.localModel ||
+              next.device !== controller.settings.device ||
+              next.speechProvider !== controller.settings.speechProvider);
           controller.settings = next;
+          if (preheat) controller.warm();
+          selection = undefined;
+          if (next.studio.invisible && byte.preferences.visible)
+            byte.set({ ...byte.preferences, visible: false });
+          look();
           if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: next.autoStart });
           updateTray();
           value = next;
@@ -748,10 +1430,10 @@ async function setup() {
         case 'byte.move':
           throw new Error('Companion only');
         case 'record.press':
-          controller.press('button');
+          value = controller.press('button');
           break;
         case 'record.release':
-          controller.release('button', controller.session);
+          controller.release('button', operations['record.release'].parse(data).session);
           break;
         case 'record.toggle':
           await controller.toggle();
@@ -761,17 +1443,23 @@ async function setup() {
           const d = data as { session: number; level: number; duration: number };
           if (d.session === controller.session && controller.machine.state === 'RECORDING') {
             byte.send({ type: 'level', level: d.level, duration: d.duration });
-            overlay.webContents.send('gupshup:event', {
-              type: 'level',
-              level: d.level,
-              duration: d.duration,
-            });
+            if (overlay.isVisible())
+              overlay.webContents.send('gupshup:event', {
+                type: 'level',
+                level: d.level,
+                duration: d.duration,
+              });
           }
           break;
         }
         case 'record.started':
           controller.started((data as { session: number }).session);
           break;
+        case 'record.endCapture': {
+          const d = operations['record.endCapture'].parse(data);
+          await controller.endCapture(d.session, d.disconnected);
+          break;
+        }
         case 'record.error': {
           const d = data as { message: string; session: number };
           if (d.session === controller.session) controller.fail(new Error(d.message));
@@ -788,6 +1476,7 @@ async function setup() {
           break;
         case 'dictation.process': {
           const d = data as { audio: ArrayBuffer; duration: number; session: number };
+          storeAudio(d.session, d.audio);
           void controller.process(Buffer.from(d.audio), d.duration, d.session);
           break;
         }
@@ -796,7 +1485,7 @@ async function setup() {
           value = true;
           break;
         case 'text.insert':
-          value = await controller.insert((data as { text: string }).text);
+          value = await controller.insert((data as { text: string }).text, undefined, true);
           break;
         case 'provider.key': {
           const d = data as { provider: (typeof providerIds)[number]; key: string };
@@ -812,10 +1501,10 @@ async function setup() {
           break;
         }
         case 'data.export':
-          value = await saveExport(await service.call('data.export'), 'gupshup-personal-data.json');
+          value = await saveExport(await service.call('data.export'), 'bolke-type-personal-data.json');
           break;
         case 'vocabulary.export':
-          value = await saveExport(await service.call('vocabulary.list'), 'gupshup-vocabulary.json');
+          value = await saveExport(await service.call('vocabulary.list'), 'bolke-type-vocabulary.json');
           break;
         case 'vocabulary.import': {
           for (const word of (data as { words: unknown[] }).words)
@@ -849,7 +1538,7 @@ else
     .whenReady()
     .then(setup)
     .catch((error) => {
-      dialog.showErrorBox('GupShup Likho could not start', String(error));
+      dialog.showErrorBox('BolKe Type could not start', String(error));
       app.quit();
     });
 app.on('window-all-closed', () => {
@@ -861,6 +1550,7 @@ app.on('before-quit', (event) => {
   quitting = true;
   clearTimeout(overlayTimer);
   stopSpeech();
+  speaker.dispose();
   assistant?.dispose();
   byte?.dispose();
   push?.stop();

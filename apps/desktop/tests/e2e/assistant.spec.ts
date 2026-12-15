@@ -56,6 +56,9 @@ for (const voice of [false, true])
           await button('Hold for Byte chat').hover();
           await page.mouse.down();
           await expect.poll(async () => (await read()).snapshot.state).toBe('RECORDING');
+          // The user can move off the button or shift focus within the app while still holding.
+          await page.getByLabel('Ask Byte', { exact: true }).focus();
+          await page.mouse.move(24, 120);
           await expect(page.locator('.result')).toContainText('0:08', { timeout: 15000 });
           await page.mouse.up();
           await expect(page.locator('.byte-exchange')).toContainText(/local dictation test/i, {

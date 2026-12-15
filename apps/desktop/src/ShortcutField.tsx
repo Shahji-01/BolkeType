@@ -3,6 +3,9 @@ import { Keyboard, Pencil, X } from 'lucide-react';
 import type { Settings } from '../../../packages/shared/contracts';
 
 const names = {
+  rewriteShortcut: 'Magic Rewrite',
+  centerShortcut: 'Command palette',
+  undoShortcut: 'Undo recent insertion',
   shortcut: 'Main dictation shortcut',
   pushShortcut: 'Extra push-to-talk shortcut (optional)',
   chatShortcut: 'Byte Chat',
@@ -70,7 +73,14 @@ export function ShortcutField({
   const [error, setError] = useState('');
   const capturing = useRef(false);
   const pending = useRef<{ key: string; value: string } | undefined>(undefined);
-  const optional = ['pushShortcut', 'chatShortcut', 'actionShortcut'].includes(binding);
+  const optional = [
+    'pushShortcut',
+    'chatShortcut',
+    'actionShortcut',
+    'rewriteShortcut',
+    'centerShortcut',
+    'undoShortcut',
+  ].includes(binding);
   const hold = optional || (binding === 'shortcut' && draft.shortcutMode === 'hold');
   const label = names[binding];
   const value = draft[binding];

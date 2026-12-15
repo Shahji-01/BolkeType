@@ -35,7 +35,7 @@ test('record keys in setup and settings without firing global actions', async ()
     await expect.poll(registered).toBe(true);
     await button('Settings').click();
     await button('Shortcuts & insertion').click();
-    await expect(page.locator('.shortcut-picker')).toHaveCount(6);
+    await expect(page.locator('.shortcut-picker')).toHaveCount(9);
     await button(primary).click();
     await expect.poll(registered).toBe(false);
     await page.keyboard.press('a');
@@ -57,6 +57,9 @@ test('record keys in setup and settings without firing global actions', async ()
     await capture('Byte Actions', 'F7');
     await capture('Open main window', 'F10');
     await capture('Paste last result', 'F11');
+    await capture('Magic Rewrite', 'F4');
+    await capture('Undo recent insertion', 'F5');
+    await capture('Command palette', 'F3');
     await page.screenshot({ path: 'test-results/shortcut-controls.png' });
     await button('Save settings').click();
     await expect.poll(async () => (await read()).settings.pasteShortcut).toBe('Control+Shift+F11');
@@ -71,6 +74,9 @@ test('record keys in setup and settings without firing global actions', async ()
       pasteShortcut: 'Control+Shift+F11',
       chatShortcut: 'Control+Shift+F6',
       actionShortcut: 'Control+Shift+F7',
+      rewriteShortcut: 'Control+Shift+F4',
+      undoShortcut: 'Control+Shift+F5',
+      centerShortcut: 'Control+Shift+F3',
     });
   } finally {
     await app.close();

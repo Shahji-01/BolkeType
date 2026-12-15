@@ -29,7 +29,7 @@ def inspect_window(hwnd: int, _param: int) -> bool:
         if str(pid.value) != lock.read_text().strip():
             return True
         proc = psutil.Process(pid.value)
-        if proc.name().lower() != 'code.exe' or not any(str(profile).lower() in arg.lower() for arg in proc.cmdline()):
+        if proc.name().lower() not in ('code.exe', 'cursor.exe', 'kiro.exe') or not any(str(profile).lower() in arg.lower() for arg in proc.cmdline()):
             return True
         class_name = ctypes.create_unicode_buffer(256)
         user.GetClassNameW(wintypes.HWND(hwnd), class_name, 256)
@@ -74,7 +74,7 @@ if operation == 'hold':
                 if active.value:
                     try:
                         name = psutil.Process(active.value).name().lower()
-                        if name in ('gupshup likho.exe', 'electron.exe', 'gupshup-engine.exe', 'chrome.exe', 'code.exe'):
+                        if name in ('bolke type.exe', 'electron.exe', 'gupshup-engine.exe', 'chrome.exe', 'code.exe'):
                             owner = name
                     except psutil.Error:
                         pass

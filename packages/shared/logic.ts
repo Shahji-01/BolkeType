@@ -30,14 +30,22 @@ export function applyVocabulary(text: string, words: Word[]): string {
   if (!entries.length) return text;
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}_])(${entries.map((w) => escape(w.term)).join('|')})(?![\\p{L}\\p{N}_])`,
+    `(?<![\\p{L}\\p{M}\\p{N}_])(${entries.map((w) => escape(w.term)).join('|')})(?![\\p{L}\\p{M}\\p{N}_])`,
     'giu',
   );
-  return text.replace(
-    pattern,
-    (match) =>
-      entries.find((w) => w.term.toLocaleLowerCase() === match.toLocaleLowerCase())?.preferred ?? match,
-  );
+  return text
+    .split(/((?:https?:\/\/|www\.)\S+|\S+@\S+)/gi)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(
+            pattern,
+            (match) =>
+              entries.find((w) => w.term.toLocaleLowerCase() === match.toLocaleLowerCase())?.preferred ??
+              match,
+          ),
+    )
+    .join('');
 }
 export function localEdit(raw: string, mode: Mode, words: Word[]): string {
   if (mode === 'verbatim') return raw;

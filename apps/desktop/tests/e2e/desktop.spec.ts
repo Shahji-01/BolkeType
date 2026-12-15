@@ -27,12 +27,20 @@ test('real desktop onboarding, persistence, IPC isolation and shutdown', async (
     await expect(page.locator('.onboarding, .app-shell')).toBeVisible({
       timeout: 60000,
     });
+    await expect(page).toHaveTitle('BolKe Type');
+    expect(await app.evaluate(({ app }) => app.getName())).toBe('BolKe Type');
     expect(await page.evaluate(() => typeof (window as unknown as { require?: unknown }).require)).toBe(
       'undefined',
     );
     await page.screenshot({ path: 'test-results/welcome.png' });
     await page.getByRole('button', { name: 'Set up later', exact: true }).click();
     await expect(page.locator('.onboarding')).toHaveCount(0);
+    await page.keyboard.press('Control+k');
+    await expect(page.getByLabel('Find a page')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.palette button:focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.palette')).toHaveCount(0);
     await page.getByRole('button', { name: 'Vocabulary', exact: true }).click();
     await page.getByLabel('Spoken or recognized term').fill('use effect');
     await page.getByLabel('Preferred spelling').fill('useEffect');
@@ -64,6 +72,7 @@ test('real desktop onboarding, persistence, IPC isolation and shutdown', async (
       'AI Modes',
       'Providers',
       'Settings',
+      'Support & feedback',
       'Diagnostics',
     ]) {
       await page.getByRole('button', { name, exact: true }).click();
@@ -74,6 +83,15 @@ test('real desktop onboarding, persistence, IPC isolation and shutdown', async (
         .poll(() => page.locator('.workspace').evaluate((e) => e.scrollWidth - e.clientWidth))
         .toBe(0);
       await page.screenshot({ path: 'test-results/small-' + name + '.png' });
+      if (name === 'Support & feedback') {
+        await expect(page.getByRole('button', { name: /Buy Byte a coffee/ })).toContainText('₹71');
+        await page.getByRole('button', { name: /Custom amount/ }).click();
+        await page.locator('.support-gifts input').fill('456');
+        await expect(page.getByRole('button', { name: /Custom amount/ })).toContainText('₹456');
+        await page.locator('.support-box select').selectOption('Question');
+        await page.locator('.support-box textarea').fill('How do I set up Byte?');
+        await expect(page.locator('.support-box form button.support-action')).toBeEnabled();
+      }
       if (name === 'Settings') {
         for (const category of ['Usage', 'Privacy', 'Speech', 'Shortcuts & insertion']) {
           await page.getByRole('button', { name: category, exact: true }).click();
@@ -172,6 +190,14 @@ test('actual microphone capture pipeline using synthetic WAV, real Whisper, and 
     });
     await page.reload();
     await expect(page.getByRole('button', { name: 'Start dictating', exact: true })).toBeVisible();
+    const delivery = page.getByRole('combobox', { name: 'After transcription' });
+    await expect(delivery).toHaveValue('preview');
+    await delivery.selectOption('auto');
+    await expect(page.locator('.delivery')).toContainText('Keep the field focused');
+    await page.reload();
+    await expect(delivery).toHaveValue('auto');
+    await delivery.selectOption('preview');
+    await expect(delivery).toHaveValue('preview');
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: 'test-results/desktop.png' });
@@ -317,6 +343,8 @@ test('held button, silent recording, close failure popup and timeout', async () 
       );
     const status = () => page.evaluate(async () => (await window.gupshup.request<InitData>('init')).snapshot);
     await expect(button).toBeEnabled({ timeout: 20000 });
+    await page.bringToFront();
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
     await button.hover();
     await page.mouse.down();
     await expect.poll(async () => (await status()).state).toBe('RECORDING');
@@ -324,7 +352,9 @@ test('held button, silent recording, close failure popup and timeout', async () 
     await page.mouse.move(10, 10);
     await page.mouse.up();
     await expect.poll(async () => (await status()).state, { timeout: 20000 }).toBe('FAILED');
-    await expect(page.locator('.error')).toContainText('No audible input');
+    await expect(page.locator('.record-help')).toContainText('Check your audio input');
+    await page.locator('.record-help summary').click();
+    await expect(page.locator('.record-help details')).toContainText('No audible input');
     await page.evaluate(() => window.gupshup.request('record.discard'));
     await page.evaluate(() => window.gupshup.request('window.hide'));
     await page.evaluate(() => {
@@ -350,6 +380,8 @@ test('held button, silent recording, close failure popup and timeout', async () 
     await expect(companion()!.locator('.byte-badge')).toContainText('0:0');
     await page.evaluate(() => window.gupshup.request('record.toggle'));
     await expect(companion()!.locator('.byte-badge')).toHaveText('Failed', { timeout: 10000 });
+    await expect(page.locator('.record-help')).toBeVisible();
+    await expect(page.locator('.record-help summary')).toHaveText('Technical details');
     expect(await popup()).toBe(false);
     await expect(page.locator('body')).toHaveAttribute('data-tones', '6');
     await page.evaluate(async () => {

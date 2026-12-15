@@ -4,11 +4,15 @@ Defaults: local Whisper Small, no enhancement, no account, no telemetry, local h
 
 Selecting cloud speech sends the current recording to that provider. Selecting cloud enhancement sends the raw transcript and configured instructions. Providers have their own retention policies. Connection tests are explicit and may send a short test request for providers without a model-list endpoint.
 
-History contains sensitive dictated text in ordinary local SQLite storage. OS disk encryption is recommended for data at rest. History can be disabled, expired, individually deleted, cleared or exported. Failed audio is memory-only and disappears on discard or exit. Exported data excludes secrets and audio. No logging of transcript text, window titles or credentials.
+History contains sensitive dictated text in ordinary local SQLite storage. OS disk encryption is recommended for data at rest. History can be disabled, expired, individually deleted, cleared or exported. With recovery off, failed audio stays in memory until discard or exit. Exported data excludes secrets and audio. No logging of transcript text, window titles or credentials.
 
 Push-to-talk uses Windows shortcut registration. While the registered shortcut is held, the local engine checks its configured keys for release. It stores no key events or typed text. Releasing during microphone startup cancels the attempt. Closing a failed popup manually discards the failed audio. The eight-second display timeout hides the popup while retaining the in-memory retry option in the main app.
 
 ## Byte assistant
+
+When you separately enable voice interruption, the microphone also listens during spoken replies. These clips use local speech recognition and can only stop playback. Kokoro can keep its model loaded for three minutes between replies.
+
+In local-only mode with Ollama, an approved selection or the description of an approved display can inform explicit follow-up questions for three minutes. Byte retains the reference in memory. “Clear context”, clearing the conversation, locking Windows, changing settings or quitting discards it. The visible conversation can still contain answers until cleared.
 
 By default, chat context lasts for the session. Optional Ollama memory stores up to four recent exchanges and twelve preferences in `byte-context.bin` encrypted for your Windows account. Clear conversation or disable memory and save to erase it. Local Kokoro speech is optional.
 
@@ -17,3 +21,17 @@ Optional “Hey Byte” listening keeps the microphone active while idle and tra
 Byte Chat and Actions use the selected speech provider. The conversation stays in app memory, outside dictation history. Chat includes up to four previous exchanges for context with the Byte Ollama model or, if unset, the selected enhancement model. Changing provider or model resets context on the next request. Clear conversation removes the displayed session and context. Explicit local reminders survive restarts in reminders.json. Contact aliases are stored in local settings. Windows speech or optional local Piper voices read replies aloud unless disabled. Piper receives reply text via a local pipe and synthesizes audio in memory.
 
 Local-only mode blocks cloud speech, cloud text inference and direct WhatsApp Business API calls. Explicit searches and app launches can still open external services. Opening a WhatsApp compose link shares the recipient and draft with WhatsApp and may leave them in browser history. Email compose delegates to the Windows mail handler. Direct Outlook submission uses your default account. Every draft handoff and direct submission requires separate confirmation. The WhatsApp token is kept in the Windows encrypted vault.
+
+## Studio
+
+Studio writing requests use local Ollama. App-specific rules match a Windows process filename. Selection requests require approval and the editor must expose its selection. Source, preview and unsaved meeting text can remain visible until cleared or the app exits. Meeting recording requires consent and uses the microphone and any explicitly selected second input. A Windows loopback input can include other apps and notifications. Sections go to local Whisper. Saved notes use Windows account encryption in studio-library.bin. Delete them separately from dictation history. Local settings include unencrypted snippets, executable rules and routine definitions.
+
+Byte Pocket encrypts transfer files with AES-GCM using a passphrase-derived key. This does not protect readable JSON exports, the OS clipboard or browser and keyboard services. Only transfer files to devices you trust. See the [Studio guide](STUDIO.md).
+
+## Optional data in 0.10.0
+
+Local recovery saves Windows-encrypted WAV checkpoints in recording-recovery. The app removes the active checkpoint on explicit cancellation or success. An unexpected renderer exit preserves the checkpoint without resuming capture. It keeps up to four interrupted recordings, checking the 24-hour expiry on startup and access. Closed applications cannot delete expired data until reopened. Recovery is independent of text history. Disable it to delete all checkpoints.
+
+Optional live typing writes completed phrases to supported Windows controls before recording ends. The app checks the original window, process, field and caret before appending. Cancelling does not retract text already delivered to another application. Private sessions disable live typing. The selected companion is stored locally alongside its visibility, size and position.
+
+Optional surrounding context reads up to 400 characters around a collapsed caret in supported controls during local-only dictation. The app skips detected password fields and terminals. Avoid use in sensitive documents. Explicit speech hints and imported terms are stored with normal settings. Voice notes are separate from history. Calendar exports are plain text. Pocket voice clips are encrypted when exported and stay in browser memory until cleared or the page closes.

@@ -1,4 +1,68 @@
-# GupShup Likho 0.7.0 — Windows preview
+# BolKe Type 0.14.0 — Windows preview
+
+Choose Switch, Dot or Byte in Settings → General. The new companions use transparent artwork, animated LED expressions and a microphone meter. They share assistant preferences and controls. See the [companion and live typing guide](docs/STUDIO.md).
+
+179 TypeScript tests and 21 Python tests passed. Packaged checks verified the companion selector, hover and meter states, saved choice, voice captions and recovery after an interrupted renderer. A real hidden Edit control with a simulated foreground report accepted Hindi and emoji and rejected selected text, password mode and a changed caret. External editor compatibility and real multilingual accuracy still require broader testing. The installer is unsigned. The release workflow requires a signing certificate and published builds to verify updating.
+
+## 0.13.0 — Windows preview
+
+This unsigned build adds guided local setup, shorter Fast inference windows, rolling previews, preferred spellings, Hindi punctuation and direct typing presets. See the [Studio guide](docs/STUDIO.md) and [validation checklist](openspec/changes/refine-windows-dictation/tasks.md).
+
+On this PC, the packaged app took 544, 506 and 435 ms from Stop to completed preview for the full synthetic English fixture with automatic language selection. It retained the final phrase in each run. With an earlier stop in the audio followed by digital silence, Fast measured 22 and 35 ms. These measurements exclude physical shortcut release and editor delivery.
+
+173 TypeScript tests, 20 Python tests, ten strict OpenSpec checks, type checking, lint, setup, Studio and five website widths passed. Headless Chrome preserved mixed-script draft text across five local field types. Native Windows input remains unverified for this release. Chrome and VS Code could not acquire foreground focus. The native Unicode check failed. The Word test hit a cleanup bug, now corrected but unverified. Cursor was unavailable. Live third-party drafts and multilingual microphone quality remain open checks.
+
+## 0.12.0 — Windows preview
+
+The unsigned local build adds optional Fast recognition and preloading, focus safeguards and direct typing, Writing Twin profiles, per-phrase language detection and Byte captions and reactions. See the [Studio guide](docs/STUDIO.md) and [remaining validation](openspec/changes/improve-everyday-dictation/tasks.md).
+
+Six packaged checks passed, including shortcut insertion and clipboard preservation in Chrome and VS Code. With synthetic English audio and a long pause, warm time from Stop to preview measured 2,116 ms in Accuracy and 189 ms in Fast. Fast took 975 ms with a shorter pause. Separate editor runs reported 3,139 ms in Chrome and 4,777 ms in VS Code from stop to app completion. These are single runs on one Windows machine. Live multilingual speech and performance across hardware still need validation.
+
+## 0.11.0 — Windows preview
+
+See the [Studio guide](docs/STUDIO.md), [verification instructions](docs/TESTING.md) and [OpenSpec checklist](openspec/changes/upgrade-voice-workspace/tasks.md). Build output is local and unsigned.
+
+- Passed 140 TypeScript tests, 17 Python tests and eight strict OpenSpec checks, plus lint, type checking, Ruff and the mock VS Code extension host.
+- Checked packaged Windows onboarding, shortcut capture, encrypted notes and recovery, synthetic meeting and dictation, local semantic search, hands-free chat start and stop, and synthetic speech to a local Ollama reply. The test profile uses restricted actions and disables spoken output.
+- Verified direct Pocket QR pairing, text in both directions and clip transfer between Chrome and packaged Electron on one computer. Separate browser tests check mutual confirmation and a full-size synthetic payload.
+- With Whisper Small on CUDA, one synthetic 0.8-second sample took 5,455 ms to preview cold and 1,442 ms warm. A four-second final decode took 1,916 ms warm. These are single-run observations. The CPU check in `scripts/check-extended.py` verified a ten-minute WAV with speech at the end and rejected one additional sample.
+- Still pending physical-phone validation, sustained real-microphone testing across accents, automatic speaker separation, native mobile clients, background device sync, broader Windows editor verification, signed updates and installer upgrade testing. Desktop capture and editor support depend on Windows permissions and target behavior.
+
+## 0.10.1 — Windows preview
+
+The local [site](release/website/index.html) showcases Byte, Studio, Pocket and the VS Code extension. New profiles select automatic insertion. Saved choices persist. See [release notes](docs/RELEASE_NOTES.md).
+
+131 TypeScript tests, seven OpenSpec checks, lint and type checking passed. The local site passed five viewport widths, Byte interactions, Pocket voice and note checks, and download integrity verification. Packaged checks passed across runs for onboarding, saved insertion choices, synthetic dictation, silent input guidance, overlay dismissal and automatic Chrome insertion. VS Code insertion could not be confirmed in this build. A separate Chrome window took focus during the hold test. The test stopped without sending further input. Production destination checks remain enabled.
+
+## 0.10.0 — Windows preview
+
+The [Studio guide](docs/STUDIO.md) covers setup. The installer is unsigned and the development website is local. The [OpenSpec checklist](openspec/changes/upgrade-local-dictation/tasks.md) tracks the unfinished work.
+
+130 TypeScript tests, 16 Python tests and seven strict OpenSpec checks passed. Lint, type checking and Ruff passed. Packaged tests passed across reruns for Chrome selected-text rewrite and undo, shortcut capture, dictation into Chrome and VS Code, plus Studio. The first run during packaging failed to read a Chrome selection, suspend a shortcut and focus the synthetic VS Code target. Those three passed after packaging. A Studio test selector was corrected and the extended test passed separately.
+
+Studio used synthetic speech for meeting capture, rolling preview, final transcript, encrypted checkpoint recovery and cleanup, imported encrypted WAV transcription and revision retrieval. Recovery simulated an interruption using a saved checkpoint. No forced crash or real meeting was tested. The site passed five widths, file checksum, encrypted note import with passphrase rejection, and simulated microphone recording. VS Code accepted the VSIX in a disposable profile. Run `node scripts/test-vscode.mjs` to check task approval and symbol export with a mock editor. Live workspace tasks were not run.
+
+On this PC `scripts/benchmark-preview.py` measured CUDA Whisper Small against a synthetic English fixture. The first 0.8 seconds of speech took 4.405 seconds to decode cold and 1.617 seconds warm. Four seconds of speech took 1.920 seconds to finalize warm with confidence checking. These are single engine timings excluding capture, queueing, display and insertion. Subsecond targets remain unmet. This build does overlapping local decoding, not continuous decoder streaming.
+
+Still open are accuracy and latency across accents, long meetings, source separation, automatic speaker identification, real phone testing, a wireless remote, device sync, direct calendar APIs, full project launch by voice, model training, privileged editor coverage, signed upgrades and publication.
+
+## Studio in 0.9.0
+
+Read the [Studio guide](docs/STUDIO.md) for setup and limitations. The local setup executable is unsigned. All 124 TypeScript unit tests, 16 Python tests and six strict OpenSpec changes passed. Across packaged runs, tests covered all eight shortcut fields, editable unsent drafts, Chrome and VS Code insertion, captions, encrypted notes, consent gating, a synthetic meeting and the local preview followed by final transcription. The packaged app rewrote a selected phrase in an isolated Chrome text area and restored the original text with the assigned Undo shortcut. Chrome had Windows accessibility enabled for this test. A future deadline was initially mistranslated as today. The corrected local rewrite preserved tomorrow and 5 PM.
+
+The site passed at five widths with checksum verification. Byte Pocket passed an encrypted note round trip and wrong-passphrase test. VS Code accepted the VSIX in a disposable profile. A real meeting with multiple speakers, the performance targets, full Windows upgrade testing, code signing and publication remain unverified. See the [OpenSpec tasks](openspec/changes/add-writing-studio/tasks.md).
+
+## Earlier preview
+
+## Byte in 0.8.0
+
+The unsigned installer and website were built locally. The website passed five responsive widths and checksum verification. All 111 TypeScript tests, 16 Python tests and five strict OpenSpec changes passed, along with lint and type checks. See the [Byte guide](docs/BYTE.md) for the new controls.
+
+Packaged tests used an isolated profile. Kokoro began the same short greeting in 3.92 seconds cold and 1.38 seconds warm, excluding microphone transcription and model generation. The mouth animation received audio levels. The synthetic stop clip ended a longer reply and dismissed its caption in 3.30 seconds after clip submission. A shorter reply ended before interruption. Synthetic wake input passed with one second of silence before the phrase after an initial timeout. Real microphone echo and human multilingual accuracy remain unverified.
+
+Two chained file requests created a folder and file, then renamed and moved the file in temporary Documents. A local follow-up correctly identified the app in a sample screenshot without writing a chat cache. The full desktop suite was not repeated for this build.
+
+## Earlier 0.7.0 release
 
 Built and tested on 14 December 2026. See the [release notes](docs/RELEASE_NOTES.md) to run the unsigned installer or unpacked app. The [OpenSpec change](openspec/changes/build-gupshup-likho/proposal.md) remains active until the remaining [acceptance tasks](openspec/changes/build-gupshup-likho/tasks.md) have evidence.
 

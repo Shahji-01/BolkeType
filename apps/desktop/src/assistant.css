@@ -75,3 +75,74 @@
     transform: scaleY(1.2);
   }
 }
+.byte-control[data-sync='true'] .byte-mouth {
+  animation: none;
+  transform: scaleY(var(--jaw, 0.25));
+  transition: transform 45ms linear;
+}
+.byte-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.byte-sparks i {
+  position: absolute;
+  opacity: 0;
+  font: bold 16px/1 sans-serif;
+  color: #ffe398;
+  left: 12%;
+  top: 38%;
+  text-shadow: 0 0 6px #ffa63c;
+}
+.byte-sparks i:nth-child(2) {
+  left: 78%;
+  top: 30%;
+  color: #a5faff;
+}
+.byte-sparks i:last-child {
+  left: 68%;
+  top: 23%;
+  font-size: 11px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .byte-sparks[data-party='true'] i {
+    animation: byte-spark 0.88s ease-out both;
+  }
+  .byte-sparks[data-party='true'] i:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+  .byte-sparks[data-party='true'] i:last-child {
+    animation-delay: 0.3s;
+  }
+  @keyframes byte-spark {
+    0% {
+      transform: translateY(9px) scale(0.2);
+    }
+    35% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-21px) scale(1.25) rotate(72deg);
+    }
+  }
+  .byte-rig[data-speaking='true'] .byte-art {
+    animation: byte-nod 1.35s ease-in-out infinite;
+  }
+  @keyframes byte-nod {
+    0%,
+    100% {
+      rotate: -1deg;
+    }
+    48% {
+      rotate: 2deg;
+      translate: 0 2px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-speaking='true'] .byte-mouth {
+    animation: none;
+  }
+}

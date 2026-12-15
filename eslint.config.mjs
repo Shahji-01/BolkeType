@@ -10,6 +10,8 @@ export default ts.config(
       'runtime/**',
       'release/**',
       '.local/**',
+      'project-explorer/**',
+      'project-showcase-video/**',
       'test-results/**',
       'playwright-report/**',
     ],

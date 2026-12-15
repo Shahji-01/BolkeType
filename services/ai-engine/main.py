@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine import Engine
+from app.live import live_input
 from app.native import activate_app, adjust_volume, clipboard_sequence, foreground, media_key, paste, shortcut_released
 from app.storage import Storage
 
@@ -60,6 +61,9 @@ def create_app(directory: Path, token: str) -> FastAPI:
             if a == 'history.list':
                 db.expire(int(db.settings().get('retentionDays', 0)))
                 return db.history()
+            if a == 'history.revisions':
+                db.expire(int(db.settings().get('retentionDays', 0)))
+                return db.revisions(str(d['id']))
             if a == 'history.add':
                 return db.save_dictation(d)
             if a == 'history.edit':
@@ -90,14 +94,19 @@ def create_app(directory: Path, token: str) -> FastAPI:
             if a == 'model.download':
                 engine.start_download(d['name'])
                 return True
+            if a == 'model.warm':
+                if inference.locked():
+                    return False
+                async with inference:
+                    return await asyncio.to_thread(engine.warm, d)
             if a == 'model.unload':
                 await asyncio.to_thread(engine.unload)
                 return True
             if a == 'model.remove':
                 await asyncio.to_thread(engine.remove, d['name'])
                 return True
-            if a == 'transcribe':
-                if inference.locked():
+            if a in ('transcribe', 'preview'):
+                if a == 'preview' and inference.locked():
                     raise HTTPException(409, 'Inference is finishing a previous recording. Retry shortly.')
                 async with inference:
                     audio = base64.b64decode(d['audio'], validate=True)
@@ -111,11 +120,13 @@ def create_app(directory: Path, token: str) -> FastAPI:
             if a == 'native.activate':
                 return await asyncio.to_thread(activate_app, d['target'])
             if a == 'native.capture':
-                return foreground()
+                return foreground(d.get('sites'), d.get('caret'))
+            if a == 'native.live':
+                return await asyncio.to_thread(live_input, d)
             if a == 'native.clipboard-sequence':
                 return clipboard_sequence()
             if a == 'native.paste':
-                return await asyncio.to_thread(paste, int(d['handle']), int(d['pid']), int(d['sequence']), d.get('text'))
+                return await asyncio.to_thread(paste, int(d['handle']), int(d['pid']), int(d['sequence']), d.get('text'), d.get('restore', False), d.get('erase', False), d.get('focus'))
             raise HTTPException(404, 'Unknown operation')
         except (ValueError, KeyError, TypeError) as error:
             raise HTTPException(400, str(error)[:200]) from None

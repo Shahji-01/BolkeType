@@ -1,0 +1,109 @@
+import { frame } from './site-frame.mjs';
+import { writeFile } from 'node:fs/promises';
+import { libraryFiles, writeLibrary } from './website-library.mjs';
+const root = new URL(process.env.SITE_URL || 'https://shahji-01.github.io/GupShup-Liko/');
+if (root.protocol !== 'https:' || root.search || root.hash || root.username || root.password)
+  throw Error('Use an HTTPS base URL without credentials, query or fragment.');
+if (!root.pathname.endsWith('/')) root.pathname += '/';
+const pages = ['', 'privacy.html', 'terms.html', ...libraryFiles.filter((f) => f !== '404.html')];
+const url = (path) => new URL(path, root).href;
+const contact =
+  '<p>For questions or removal requests, use <a href="index.html#support">Support &amp; feedback</a>. GitHub issues are public. Never post private data there. For sponsor changes, reply privately to the original listing email.</p>';
+const policies = [
+  [
+    'Privacy notice',
+    'How BolKe Type handles microphone input, local speech models, history, cloud processing and sponsor requests.',
+    `
+<h2>Website and playground</h2>
+<p>The sample text and film don’t need your microphone. The playground requests access when you start speaking. Your <a href="https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition">browser’s speech service</a> may transmit audio to its provider. Its privacy and retention settings apply. Type instead to skip speech processing.</p>
+<p>Clean mode runs in the page. The site doesn’t send playground text to a project server or save it to local storage. Closing the playground clears its fields. Copied text can remain in clipboard history.</p>
+<p>We serve fonts, images and video with the site and use no advertising trackers. Hosting providers receive connection details. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">GitHub Pages logs IP addresses</a> for security. Downloads and external links may connect to GitHub or other providers.</p>
+<h2>Windows app</h2>
+<p>Local dictation uses a model downloaded to your computer. By default, audio is processed in memory. Encrypted recovery can retain audio if you turn it on. Dictation history starts enabled with 30 days of local retention. History is stored in a local database without separate transcript encryption. Disable history, adjust retention or delete entries in the app. Review vocabulary, notes and corrections separately.</p>
+<p>Text can go to the focused application or clipboard. Choose Preview to check it first. Your editor and clipboard tools may retain it. Optional features such as selected text and screen assistance can use additional content with your approval.</p>
+<p>Local-only mode blocks cloud speech and cloud rewriting. Enabling cloud services can send audio, text or prompts to the provider you choose. Check its policies before use. Model downloads, updates, searches, external actions and message delivery can also use the network.</p>
+<h2>Byte Pocket</h2><p>Notes and clips can be exported as encrypted files or paired with Studio. Clear the clip after use. Manage exported files on your devices and keep the passphrase private. Your phone keyboard may use its own speech provider.</p>
+<h2>Support and contact</h2><p>Payment providers process contributions. Email and issue drafts can include what you enter. Your chosen sponsor name is published only with permission and manual verification. Payment references are for private verification. Public names may appear in search results and caches even after removal.</p>${contact}`,
+  ],
+  [
+    'Terms of use',
+    'Guidelines for using the BolKe Type preview, reviewing voice transcripts and supporting development.',
+    `
+<h2>Using the preview</h2><p>BolKe Type is a free Windows preview. Features, hardware compatibility and availability can change. Download only from the project’s official release links. Check the signature status and checksum before installing.</p>
+<h2>Review your work</h2><p>Recognition and rewriting can miss words or change meaning. Check names, amounts, dates, code, recipients and the active window before relying on a result. Use Preview for sensitive tasks and review external actions before confirming them.</p>
+<h2>Respect other people</h2><p>Use only audio, documents and screen content you have permission to process. Get permission before recording others. Follow the rules of the services you connect and your workplace.</p>
+<h2>Optional services</h2><p>Third-party speech, AI, messaging and payment providers have their own terms and may charge fees. You control which services you configure. Keep model files, credentials and backup passphrases secure.</p>
+<h2>Contributions</h2><p>Contributions are optional, one-time and do not unlock features. A verified contribution of ₹1,111 or more qualifies for an optional public name. We may decline misleading or inappropriate names. For a payment problem, contact the payment provider and keep the receipt private.</p>
+<h2>Changes and questions</h2><p>Check this page for updates when using a new version. Send feedback without private transcripts or payment information.</p>${contact}`,
+  ],
+];
+function meta(path, title, description) {
+  return `<link rel="canonical" href="${url(path)}">
+<meta property="og:site_name" content="BolKe Type">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${description}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="${url(path)}">
+<meta property="og:image" content="${url('social.jpg')}">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Byte, the desktop voice typing companion for Windows">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${title}">
+<meta name="twitter:description" content="${description}">
+<meta name="twitter:image" content="${url('social.jpg')}">`;
+}
+export async function writePages(out, html, version, filename, digest, bytes) {
+  const write = (path, text) => {
+    if (path.endsWith('.html')) {
+      const { bar, footer } = frame(path);
+      text = text
+        .replace('<!-- sitebar -->', bar)
+        .replace('<!-- sitefoot -->', footer)
+        .replace(
+          '</head>',
+          '<link rel="stylesheet" href="frame.css"><script defer src="navigation.js"></script></head>',
+        );
+    }
+    return writeFile(out + '/' + path, text);
+  };
+  await writeLibrary(write, meta, root, version, filename, digest, bytes);
+  for (const [i, [heading, description, body]] of policies.entries()) {
+    const title = heading + ' · BolKe Type';
+    await write(
+      pages[i + 1],
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${description}">${meta(pages[i + 1], title, description)}<link rel="stylesheet" href="site.css"><link rel="icon" href="mark.webp"></head>
+<body class="policy" id="top"><div class="policy-bar"><!-- sitebar --></div><main><h1>${heading}</h1><p>Updated 15 December 2026</p>${body}</main><!-- sitefoot --></body></html>`,
+    );
+  }
+  const title = html.match(/<title>(.*?)<\/title>/)[1];
+  const description = html.match(/name="description"\s+content="([^"]+)"/)[1];
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'BolKe Type',
+    operatingSystem: 'Windows x64',
+    applicationCategory: 'ProductivityApplication',
+    softwareVersion: version,
+    url: url(''),
+    image: url('social.jpg'),
+    description,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR' },
+  };
+  await write(
+    'index.html',
+    html.replace(
+      '</head>',
+      meta('', title, description) +
+        '<script type="application/ld+json">' +
+        JSON.stringify(schema) +
+        '</script></head>',
+    ),
+  );
+  await write('robots.txt', 'User-agent: *\nAllow: /\nSitemap: ' + url('sitemap.xml') + '\n');
+  await write(
+    'sitemap.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+      pages.map((p) => '<url><loc>' + url(p) + '</loc></url>').join('') +
+      '</urlset>',
+  );
+}

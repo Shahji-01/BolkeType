@@ -8,3 +8,8 @@
 - [x] 1.7 Add optional wake listening, approved screen description and voice controls.
 - [ ] 1.8 Verify human multilingual speech and live delivery with approved test accounts.
 - [ ] 1.9 Validate a signed update on a clean Windows installation and an older installation.
+- [x] 1.10 Implement interruptible Kokoro playback and opt-in local stop phrases.
+- [x] 1.11 Add multilingual sequencing with independent approvals and stop-on-failure.
+- [x] 1.12 Drive facial animation from local speech levels and respect reduced motion.
+- [x] 1.13 Add local Byte input profiles that leave normal dictation unchanged.
+- [x] 1.14 Add expiring local follow-up references separate from saved conversation memory.

@@ -1,10 +1,13 @@
+import { createInterface } from 'node:readline';
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import type { Settings } from '../../../packages/shared/contracts';
 
 const piperName = 'Piper · Rohan (Hindi) + Ryan (English)';
-const folder = path.join(process.env.LOCALAPPDATA || '', 'GupShup Likho', 'voices');
+const local = process.env.LOCALAPPDATA || '';
+const previous = path.join(local, 'GupShup Likho', 'voices');
+const folder = existsSync(previous) ? previous : path.join(local, 'BolKe Type', 'voices');
 const python = path.join(folder, 'piper', 'Scripts', 'python.exe');
 const kokoroPython = path.join(folder, 'kokoro', 'Scripts', 'python.exe');
 const english = new Map([
@@ -23,18 +26,24 @@ const kokoro = String.raw`
 import io, json, sys, wave, winsound
 from pathlib import Path
 from kokoro_onnx import Kokoro
-data = json.loads(sys.stdin.buffer.read())
+import numpy as np
 root = Path(sys.prefix).parent
 voice = Kokoro(str(root / 'kokoro-v1.0.onnx'), str(root / 'voices-v1.0.bin'))
-factor=2**(data['pitch']/12)
-samples, rate = voice.create(data['text'], voice=data['speaker'], speed=1.02*data['speed']/factor, lang='en-us')
-rate=round(rate*factor)
-buf = io.BytesIO()
-with wave.open(buf, 'wb') as wav:
-    wav.setparams((1, 2, rate, 0, 'NONE', ''))
-    wav.writeframes((samples.clip(-1, 1) * 32767).astype('<i2').tobytes())
-print(round(len(samples)*1000/rate), flush=True)
-winsound.PlaySound(buf.getvalue(), winsound.SND_MEMORY)
+for line in sys.stdin.buffer:
+    data = json.loads(line)
+    factor=2**(data['pitch']/12)
+    samples, rate = voice.create(data['text'], voice=data['speaker'], speed=1.02*data['speed']/factor, lang='en-us')
+    rate=round(rate*factor)
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as wav:
+        wav.setparams((1, 2, rate, 0, 'NONE', ''))
+        wav.writeframes((samples.clip(-1, 1) * 32767).astype('<i2').tobytes())
+    width=max(1,rate//20)
+    envelope=[round(min(1.,float(np.abs(samples[i:i+width]).mean())*16),2) for i in range(0,len(samples),width)]
+    print(json.dumps([round(len(samples)*1000/rate),envelope]), flush=True)
+    winsound.PlaySound(buf.getvalue(), winsound.SND_MEMORY)
+    del data, samples, buf, line, envelope
+    print("done", flush=True)
 `;
 function installed() {
   return (
@@ -114,12 +123,89 @@ export class Speaker {
   private current?: ChildProcess;
   constructor(
     private changed: (active: boolean) => void,
-    private playback: (duration: number, text: string) => void,
+    private playback: (duration: number, text: string, levels?: number[]) => void,
   ) {}
+  private warm?: ChildProcess;
+  private warmTimer?: ReturnType<typeof setTimeout>;
+  private job?: { text: string; settings: Settings };
+  private unload() {
+    clearTimeout(this.warmTimer);
+    const child = this.warm;
+    this.warm = undefined;
+    this.job = undefined;
+    child?.kill();
+  }
+  dispose() {
+    this.stop();
+    this.unload();
+  }
+  prepare(settings: Settings) {
+    if (!this.warm && settings.byteSpeak && english.has(settings.byteVoice) && kokoroInstalled()) {
+      this.startWorker();
+      this.warmTimer = setTimeout(() => this.unload(), 180000);
+    }
+  }
+  private startWorker() {
+    if (!this.warm) {
+      const child = (this.warm = spawn(kokoroPython, ['-I', '-u', '-c', kokoro], {
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      }));
+      const failed = () => {
+        if (this.warm !== child) return;
+        const job = this.job;
+        this.unload();
+        if (job) {
+          this.current = undefined;
+          this.begin(job.text, { ...job.settings, byteVoice: piperName });
+        }
+      };
+      child.once('error', failed);
+      child.once('close', failed);
+      child.stdin.on('error', failed);
+      createInterface({ input: child.stdout }).on('line', (line) => {
+        if (this.warm !== child || !this.job) return;
+        if (line === 'done') {
+          this.job = undefined;
+          this.current = undefined;
+          clearTimeout(this.warmTimer);
+          this.warmTimer = setTimeout(() => this.unload(), 180000);
+          const next = this.queue.shift();
+          if (next) this.begin(next.text, next.settings);
+          else this.changed(false);
+        } else if (line.startsWith('[')) {
+          try {
+            const [duration, levels] = JSON.parse(line);
+            if (Number.isFinite(duration) && Array.isArray(levels))
+              this.playback(duration, this.job.text, levels);
+          } catch {
+            /* Ignore non-protocol model output. */
+          }
+        }
+      });
+    }
+    return this.warm;
+  }
+  private synthesize(text: string, settings: Settings, speaker: string) {
+    clearTimeout(this.warmTimer);
+    this.current = this.startWorker();
+    this.job = { text, settings };
+    this.changed(true);
+    this.warmTimer = setTimeout(() => this.stop(), 120000);
+    this.current.stdin!.write(
+      JSON.stringify({
+        text: text.slice(0, 1400),
+        speaker,
+        speed: settings.byteSpeed,
+        pitch: settings.bytePitch,
+      }) + '\n',
+    );
+  }
   stop() {
     this.queue = [];
     if (!this.current) return;
-    this.current.kill();
+    if (this.current === this.warm) this.unload();
+    else this.current.kill();
     this.current = undefined;
     this.changed(false);
   }
@@ -136,10 +222,11 @@ export class Speaker {
     if (!settings.byteSpeak) return;
     const speaker = english.get(settings.byteVoice);
     const useKokoro = speaker && kokoroInstalled();
-    const usePiper = !useKokoro && (speaker || settings.byteVoice === piperName) && installed();
+    if (useKokoro) return this.synthesize(text, settings, speaker);
+    const usePiper = (speaker || settings.byteVoice === piperName) && installed();
     const child = (this.current = spawn(
-      useKokoro ? kokoroPython : usePiper ? python : exe,
-      useKokoro ? ['-I', '-c', kokoro] : usePiper ? ['-I', '-c', neural] : [...args, speak],
+      usePiper ? python : exe,
+      usePiper ? ['-I', '-c', neural] : [...args, speak],
       {
         windowsHide: true,
         timeout: 120000,
@@ -149,8 +236,7 @@ export class Speaker {
     const done = (failed: boolean) => {
       if (this.current === child) {
         this.current = undefined;
-        if (failed && (useKokoro || usePiper))
-          return this.begin(text, { ...settings, byteVoice: useKokoro ? piperName : '' });
+        if (failed && usePiper) return this.begin(text, { ...settings, byteVoice: '' });
         const next = this.queue.shift();
         if (next) return this.begin(next.text, next.settings);
         this.changed(false);

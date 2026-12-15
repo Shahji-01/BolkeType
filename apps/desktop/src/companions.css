@@ -1,0 +1,144 @@
+.byte-art[data-model='Switch'],
+.byte-art[data-model='Dot'] {
+  --tilt: 6deg;
+  --sx: 42.4%;
+  --sy: 51%;
+  --sw: 36%;
+  --sh: 30%;
+}
+.byte-art[data-model='Dot'] {
+  --tilt: 7deg;
+  --sx: 43.7%;
+  --sy: 46%;
+  --sw: 28%;
+  --sh: 28%;
+}
+.byte-art[data-model]:not([data-model='Byte']) svg {
+  width: var(--sw);
+  height: var(--sh);
+  left: calc(var(--sx) - var(--sw) / 2);
+  top: calc(var(--sy) - var(--sh) / 2);
+  transform: translateZ(2px) rotate(var(--tilt)) skewX(-4deg);
+  fill: #8affdc;
+  filter: drop-shadow(0 0 1px #52ffc8) drop-shadow(0 0 4px #2bc28d9c);
+}
+.byte-art[data-model]:not([data-model='Byte']) .byte-glass {
+  width: var(--sw);
+  height: 16%;
+  top: calc(var(--sy) - 8%);
+  left: calc(var(--sx) - var(--sw) / 2);
+  transform: translateZ(3px) rotate(var(--tilt));
+  border-radius: 35%;
+}
+.byte-art[data-model]:not([data-model='Byte']) i {
+  display: none;
+}
+.byte-control[data-companion]:not([data-companion='Byte']) .byte-wear {
+  display: none;
+}
+.byte-control[data-companion]:not([data-companion='Byte']) .byte-halo {
+  display: none;
+}
+.byte-control[data-companion]:not([data-companion='Byte']) .byte-rig {
+  transition: inset 0.22s cubic-bezier(0.2, 0.8, 0.35, 1);
+}
+.byte-control[data-companion]:not([data-companion='Byte']) .byte-art svg {
+  filter: drop-shadow(0 0 1px #4cdaa5);
+}
+.byte-control[data-companion]:not([data-companion='Byte'])[data-recording='true'] .byte-rig {
+  inset: 0 14% 28%;
+}
+.companion-meter {
+  position: absolute;
+  bottom: 3%;
+  height: 22%;
+  left: 6%;
+  width: 88%;
+  border-radius: 100px;
+  border: 1px solid #ffffff30;
+  background: linear-gradient(#292a2e, #101112);
+  color: #8affe3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.6%;
+  box-shadow:
+    0 3px 7px #0005,
+    inset 0 1px #fff2;
+}
+.companion-meter svg {
+  width: 15%;
+  margin-right: 4%;
+}
+.companion-meter b {
+  width: 2%;
+  background: currentColor;
+  border-radius: 2px;
+  transition: height 0.12s ease;
+  box-shadow: 0 0 4px #55f6dc66;
+}
+.companion-picker {
+  min-width: 0;
+}
+.companion-picker [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.companion-picker [role='group'] button {
+  min-width: 0;
+  background: radial-gradient(ellipse at 50% 32%, #2c3041, #14151e 78%);
+  color: #e5e8fa;
+  display: grid;
+  justify-items: center;
+  border: 1px solid #ffffff20;
+  border-radius: 15px;
+  padding: 10px 6px 14px;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.companion-picker [role='group'] button[aria-pressed='true'] {
+  border-color: #78f5d9;
+  box-shadow: inset 0 0 0 1px #78f5d9;
+  color: #80ffdd;
+}
+.companion-picker [role='group'] button[aria-pressed='true'] span:last-child:before {
+  content: '✓  ';
+}
+.companion-picker .byte-art {
+  max-width: 128px;
+  transition: translate 0.24s ease;
+}
+.companion-picker button:hover .byte-art {
+  translate: 0 -4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .byte-control[data-companion='Switch'][data-motion='true'] .byte-art[data-reaction='landed'] {
+    animation: key-click 0.46s ease-out;
+  }
+  .byte-control[data-companion='Dot'][data-motion='true'] .byte-art[data-reaction='wink'] {
+    animation: dot-tilt 0.64s ease;
+    transform-origin: 50% 88%;
+  }
+  @keyframes key-click {
+    30% {
+      translate: 0 6%;
+    }
+    65% {
+      translate: 0 -3%;
+    }
+    100% {
+      translate: 0;
+    }
+  }
+  @keyframes dot-tilt {
+    35% {
+      rotate: -8deg;
+    }
+    75% {
+      rotate: 3deg;
+    }
+  }
+}

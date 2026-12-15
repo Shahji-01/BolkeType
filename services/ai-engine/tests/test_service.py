@@ -46,7 +46,9 @@ def test_history_unicode_corrections_and_deletion(tmp_path):
     db.edit(item['id'], 'नमस्ते React')
     assert db.history()[0]['final'] == 'नमस्ते React'
     assert db.db.execute('SELECT COUNT(*) FROM corrections').fetchone()[0] == 1
+    assert db.revisions(item['id'])[0]['original'] == 'नमस्ते useEffect'
     db.delete_history(item['id'])
+    assert not db.revisions(item['id'])
     assert not db.history()
     assert db.db.execute('SELECT COUNT(*) FROM corrections').fetchone()[0] == 0
     db.close()
@@ -85,3 +87,44 @@ def test_release_check_returns_when_modifier_lifted(monkeypatch):
     monkeypatch.setattr(native.ctypes.windll.user32, 'GetAsyncKeyState', pressed)
     assert native.shortcut_released([17, 18, 32])
     assert calls == [17, 18, 32, 17]
+
+
+@pytest.mark.parametrize('profile,expected', [('auto', None), ('hi', 'hi'), ('en', 'en'), ('hinglish', 'hi')])
+def test_byte_input(profile, expected):
+    from app.engine import speech_options
+    options = speech_options({'byteInput': profile, 'language': 'auto'}, [{'preferred': 'Codex'}])
+    assert options['language'] == expected
+    assert options['initial_prompt'] == 'Codex'
+    assert bool(options['hotwords']) == (profile == 'hinglish')
+    assert speech_options({'language': 'fr'}, [])['language'] == 'fr'
+
+
+def test_fast_preview_retains_timestamps_when_required():
+    from app.engine import speech_options
+    assert speech_options({'quick': True}, [])['without_timestamps']
+    for mode in ('confidence', 'stream'):
+        options = speech_options({'quick': True, mode: True}, [])
+        assert not options['without_timestamps']
+        assert options['word_timestamps']
+
+
+def test_warm_missing_model_never_starts_download(client):
+    response = client.post('/rpc', json={'action': 'model.warm', 'data': {'localModel': 'small'}})
+    assert response.status_code == 200
+    assert response.json() is False
+    assert client.post('/rpc', json={'action': 'health'}).json()['model']['download']['state'] == 'idle'
+
+
+def test_preload_reuses_weights_and_switches_model(tmp_path):
+    model = Engine(tmp_path)
+    loaded = []
+
+    def factory(*args, **kwargs):
+        loaded.append(kwargs['device'])
+        return object()
+
+    model._load('small', 'cpu', factory)
+    model._load('small', 'cpu', factory)
+    model._load('base', 'cpu', factory)
+    assert loaded == ['cpu', 'cpu']
+    assert not model.loading and model.loaded == ('base', 'cpu')

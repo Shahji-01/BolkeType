@@ -1,3 +1,13 @@
+import './refinement.css';
+import { VoiceTools, Revise, VoiceSetup } from './VoiceTools';
+import { CorrectionCounts } from '../../../packages/shared/tuning';
+import { microphoneIssue } from '../../../packages/shared/desktopHelp';
+import { chooseModel, chooseVoice } from '../../../packages/shared/refinement';
+import { lazy, Suspense } from 'react';
+import '../../../packages/shared/support.css';
+import { Coffee } from 'lucide-react';
+const Studio = lazy(async () => ({ default: (await import('./Studio')).Studio }));
+import { correction } from '../../../packages/shared/studio';
 import { AssistantPage, AssistantSettings } from './Assistant';
 import { ShortcutField } from './ShortcutField';
 import { ByteSettings } from './Byte';
@@ -52,6 +62,9 @@ import {
 import { playCue } from './sounds';
 import { Recorder } from './audio';
 
+const SupportPanel = lazy(() =>
+  import('../../../packages/shared/SupportPanel').then((module) => ({ default: module.SupportPanel })),
+);
 const api = <T,>(action: string, data: unknown = {}) => window.gupshup.request<T>(action, data);
 const titles: Record<Mode, string> = {
   verbatim: 'Verbatim',
@@ -82,6 +95,47 @@ const formatTime = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const shortcutLabel = (shortcut: string) =>
   shortcut.replace(/CommandOrControl|Control/g, 'Ctrl').replaceAll('+', ' + ');
+function recordingHelp(message: string) {
+  if (/permission|notallowederror|access denied/i.test(message))
+    return {
+      title: 'Microphone access is blocked',
+      hint: 'Open Windows Settings → Privacy & security → Microphone. Allow desktop apps to use the microphone, then record again.',
+      page: 'Settings',
+      section: 'General',
+      action: 'Check microphone',
+    };
+  if (/microphone|no speech|no audible|notfounderror|overconstrained|notreadable/i.test(message))
+    return {
+      title: 'Check your audio input',
+      hint: 'Choose a connected microphone and run the input test. If the meter stays flat, unmute the device or close other recording apps.',
+      page: 'Settings',
+      section: 'General',
+      action: 'Check microphone',
+    };
+  if (/model|whisper|cuda|gpu/i.test(message))
+    return {
+      title: 'Check the speech model',
+      hint: 'Download the selected model or choose one already on this PC. Try CPU if your GPU is unavailable.',
+      page: 'Settings',
+      section: 'Speech',
+      action: 'Speech settings',
+    };
+  if (/provider|api key|quota|credential|cloud|401|429/i.test(message))
+    return {
+      title: 'Check your provider',
+      hint: 'Check the provider and its key, or switch to Local Whisper for offline dictation.',
+      page: 'Providers',
+      section: 'General',
+      action: 'Open providers',
+    };
+  return {
+    title: 'Dictation could not finish',
+    hint: 'Check the local engine status and try again. Copy any text you want to keep before restarting.',
+    page: 'Diagnostics',
+    section: 'General',
+    action: 'View diagnostics',
+  };
+}
 const inactive = (s: Snapshot) => ['IDLE', 'COMPLETED', 'CANCELLED', 'FAILED'].includes(s.state);
 function Button({
   children,
@@ -145,7 +199,7 @@ function Brand() {
   return (
     <div className="brand">
       <img src="./mark.png" alt="" />
-      GupShup Likho
+      BolKe Type
     </div>
   );
 }
@@ -163,6 +217,18 @@ function Keys({ value }: { value: string }) {
 const labels: Record<string, string> = {
   en: 'English',
   hi: 'Hindi',
+  bn: 'Bengali',
+  gu: 'Gujarati',
+  mr: 'Marathi',
+  ta: 'Tamil',
+  te: 'Telugu',
+  kn: 'Kannada',
+  ml: 'Malayalam',
+  pa: 'Punjabi',
+  ur: 'Urdu',
+  ne: 'Nepali',
+  phrases: 'Auto per phrase',
+  mixed: 'Hinglish',
   openai: 'OpenAI',
   xai: 'xAI',
   deepseek: 'DeepSeek',
@@ -219,21 +285,29 @@ function HoldButton({
   assistant?: AssistantMode;
   onError: (message: string) => void;
 }) {
-  const input = useRef<string>('');
+  const input = useRef<{ id: string; session: Promise<number | undefined> } | null>(null);
   const holding = snapshot.hold === 'button' && snapshot.assistant === assistant;
   const start = (id: string) => {
     if (input.current || !inactive(snapshot)) return;
-    input.current = id;
-    void (assistant ? api('assistant.press', { mode: assistant }) : api('record.press')).catch((error) => {
-      input.current = '';
+    const session = assistant
+      ? api<number>('assistant.press', { mode: assistant })
+      : api<number | undefined>('record.press');
+    input.current = { id, session };
+    void session.catch((error) => {
+      if (input.current?.session === session) input.current = null;
       onError(error.message);
     });
   };
   const release = useCallback(
     (id?: string) => {
-      if (!input.current || (id && input.current !== id)) return;
-      input.current = '';
-      void api('record.release').catch((error) => onError(error.message));
+      if (!input.current || (id && input.current.id !== id)) return;
+      const held = input.current;
+      input.current = null;
+      void held.session
+        .then((session) => {
+          if (session) return api('record.release', { session });
+        })
+        .catch((error) => onError(error.message));
     },
     [onError],
   );
@@ -272,7 +346,11 @@ function HoldButton({
         }
       }}
       onKeyUp={(e) => release(e.key)}
-      onBlur={() => release()}
+      onBlur={() => {
+        // Pointer capture owns a mouse hold even if focus moves inside this window.
+        // Window blur, cancellation and lost capture still release the mic.
+        if (!input.current?.id.startsWith('pointer')) release();
+      }}
     >
       <AudioLines size={16} />
       {holding ? 'Release to finish' : 'Hold to talk'}
@@ -311,7 +389,40 @@ export function App() {
   const floating = window.location.hash === '#overlay';
   const [data, setData] = useState<InitData>();
   const [bootError, setBootError] = useState('');
+  const [live, setLive] = useState('');
+  const liveBox = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (liveBox.current) liveBox.current.scrollTop = liveBox.current.scrollHeight;
+  }, [live]);
+  const [studioInput, setStudioInput] = useState({ text: '', message: '' });
+  const [palette, paletteOpen] = useState(false);
+  const paletteBox = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!palette) return;
+    const previous = document.activeElement;
+    paletteBox.current?.querySelector('input')?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [palette]);
+  const [filter, filterPages] = useState('');
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!e.repeat && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        filterPages('');
+        paletteOpen((v) => !v);
+      }
+      if (e.key === 'Escape') paletteOpen(false);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
   const [page, setPage] = useState('Home');
+  const [visitedStudio, visitStudio] = useState(false);
+  useEffect(() => {
+    if (page === 'Studio') visitStudio(true);
+  }, [page]);
   const [section, setSection] = useState('General');
   const [dark, setDark] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -325,6 +436,22 @@ export function App() {
   const [wakeStatus, setWakeStatus] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState('');
+  const counts = useRef(new CorrectionCounts());
+  const [recommendation, suggest] = useState<{
+    term: string;
+    preferred: string;
+    category: string;
+    notes: string;
+    count: number;
+  }>();
+  const [refining, setRefining] = useState(false);
+  const [revised, markRevised] = useState(false);
+  useEffect(() => {
+    if (locked || data?.settings.studio.privateSession) {
+      counts.current.clear();
+      suggest(undefined);
+    }
+  }, [data?.settings.studio.privateSession, locked]);
   const [edited, setEdited] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>({
@@ -340,6 +467,7 @@ export function App() {
   const [level, setLevel] = useState(0);
   const recorder = useRef(new Recorder());
   const recordSession = useRef(0);
+  const hidden = useRef(false);
   const refresh = useCallback(async () => {
     const result = await api<InitData>('init');
     setData(result);
@@ -361,19 +489,27 @@ export function App() {
   useEffect(() => {
     if (!window.gupshup) {
       setBootError(
-        'Open GupShup Likho with Electron using npm run dev. This page needs the secure desktop bridge.',
+        'Open BolKe Type with Electron using npm run dev. This page needs the secure desktop bridge.',
       );
       return;
     }
     if (!floating) void refresh().catch((e) => setBootError(e.message));
     const unsubscribe = window.gupshup.subscribe((event) => {
+      if (event.type === 'window.visibility') hidden.current = !event.visible;
+      if (event.type === 'live') setLive(event.text);
+      if (event.type === 'studio.open') {
+        setStudioInput(event);
+        setPage('Studio');
+      }
       if (event.type === 'state') {
+        if (event.snapshot.state !== 'RECORDING') setLive('');
         if (event.snapshot.state === 'INITIALIZING') {
           setDuration(0);
           setLevel(0);
         }
         setSnapshot(event.snapshot);
         setEdited(undefined);
+        markRevised(false);
         if (
           event.snapshot.state === 'INITIALIZING' ||
           event.snapshot.state === 'FAILED' ||
@@ -382,7 +518,15 @@ export function App() {
           workspace.current?.scrollTo(0, 0);
           setNotice('');
         }
-        if (!floating && event.snapshot.state === 'COMPLETED') void refresh().catch(() => undefined);
+        if (!floating && event.snapshot.state === 'COMPLETED') {
+          const session = recordSession.current;
+          void Promise.all([api<InitData['history']>('history.list'), api<InitData['usage']>('usage.list')])
+            .then(([history, usage]) => {
+              if (session === recordSession.current)
+                setData((old) => (old ? { ...old, history, usage } : old));
+            })
+            .catch(() => setOffline(true));
+        }
       }
       if (event.type === 'navigate' && !floating) setPage(event.page);
       if (event.type === 'level') {
@@ -390,6 +534,10 @@ export function App() {
         setDuration(event.duration);
       }
       if (floating) return;
+      if (event.type === 'palette') {
+        filterPages('');
+        paletteOpen(true);
+      }
       if (event.type === 'assistant.lock') setLocked(event.locked);
       if (event.type === 'assistant.partial') setPartial(event.text);
       if (event.type === 'assistant.reply') {
@@ -400,25 +548,95 @@ export function App() {
       if (event.type === 'sound') void playCue(event.state);
       if (event.type === 'record:start') {
         recordSession.current = event.session;
+        let chunkIndex = 0,
+          offset = 0,
+          lastPause = -1,
+          lastChunk = 0;
+        let nextPreview = 0.8,
+          nextSave = 3,
+          pending = false;
         setDuration(0);
         setLevel(0);
         void recorder.current
           .start(
             event.settings,
             (nextLevel, seconds) => {
-              setLevel(nextLevel);
-              setDuration(seconds);
+              if (
+                event.settings.studio.recover &&
+                event.settings.speechProvider === 'local' &&
+                seconds >= nextSave
+              ) {
+                nextSave = seconds + (seconds > 90 ? 20 : 5);
+                void api('studio.checkpoint', {
+                  session: event.session,
+                  audio: recorder.current.preview(event.settings.studio.extended ? 600 : 180),
+                }).catch(() => undefined);
+              }
+              const cut = recorder.current.pause;
+              const st = event.settings.studio;
+              if (
+                st.fast &&
+                event.settings.speechProvider === 'local' &&
+                !pending &&
+                cut >= (seconds - lastChunk >= 4 ? 0.15 : 0.24) &&
+                seconds - lastChunk >= 0.85 &&
+                seconds - cut > lastPause + 0.12
+              ) {
+                lastPause = seconds - cut;
+                lastChunk = seconds;
+                nextPreview = seconds + 1.2;
+                pending = true;
+                const { audio, next } = recorder.current.piece(chunkIndex);
+                void api<boolean>('studio.phrase', { session: event.session, offset, audio })
+                  .then((ok) => {
+                    if (ok) {
+                      chunkIndex = next;
+                      offset += audio.byteLength - 44;
+                    }
+                  })
+                  .catch(() => undefined)
+                  .finally(() => {
+                    pending = false;
+                  });
+              }
+              if (
+                !pending &&
+                (!st.fast || (cut < 0.12 && seconds - lastChunk > 1.1)) &&
+                st.live &&
+                event.settings.speechProvider === 'local' &&
+                seconds >= nextPreview
+              ) {
+                // Leave the decoder free for the final phrase instead of queuing
+                // another speculative preview just after a committed pause.
+                nextPreview = seconds + (st.fast ? 2 : 0.85);
+                pending = true;
+                void api('studio.live', {
+                  seconds,
+                  audio: recorder.current.preview(st.fast ? Math.min(6, seconds - offset / 32000) : 12),
+                  session: event.session,
+                })
+                  .catch(() => undefined)
+                  .finally(() => {
+                    pending = false;
+                  });
+              }
+              if (!hidden.current && !document.hidden) {
+                setLevel(nextLevel);
+                setDuration(seconds);
+              }
               void api('record.level', { session: event.session, level: nextLevel, duration: seconds });
             },
-            () => {
-              void api('record.toggle');
+            (disconnected) => {
+              void api('record.endCapture', { session: event.session, disconnected }).catch(
+                () => void recorder.current.cancel(),
+              );
             },
           )
           .then((started) => {
             if (started) return api('record.started', { session: event.session });
           })
           .catch((error) => {
-            void api('record.error', { message: `Microphone: ${error.message}`, session: event.session });
+            void api('record.error', { message: microphoneIssue(error), session: event.session });
           });
       }
       if (event.type === 'record:stop') {
@@ -456,27 +674,91 @@ export function App() {
   }, [data?.settings.theme]);
   useEffect(() => {
     if (!data || floating) return;
-    const timer = setInterval(() => {
-      void api<Health>('health')
-        .then((health) => {
-          setOffline(!health.ok);
-          setData((old) => (old ? { ...old, health } : old));
-        })
-        .catch(() => setOffline(true));
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [Boolean(data), floating]);
+    let polling = false,
+      disposed = false;
+    const timer = setInterval(
+      () => {
+        if (
+          polling ||
+          ((hidden.current || document.hidden) &&
+            !offline &&
+            data.health.model.download.state !== 'downloading')
+        )
+          return;
+        polling = true;
+        void api<Health>('health')
+          .then((health) => {
+            if (disposed) return;
+            setOffline(!health.ok);
+            setData((old) =>
+              old && JSON.stringify(old.health) !== JSON.stringify(health) ? { ...old, health } : old,
+            );
+          })
+          .catch(() => {
+            if (!disposed) setOffline(true);
+          })
+          .finally(() => {
+            polling = false;
+          });
+      },
+      data.health.model.download.state === 'downloading'
+        ? 900
+        : offline || !data.settings.onboarded || page === 'Settings'
+          ? 3000
+          : 10000,
+    );
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [Boolean(data), floating, offline, data?.health.model.download.state, data?.settings.onboarded, page]);
   const save = async (settings: Settings) => {
     const saved = await api<Settings>('settings.save', settings);
     setData((old) => (old ? { ...old, settings: saved } : old));
     if (data?.shortcutError) await refresh();
   };
+  const [conversation, talk] = useState(false);
+  const eligible =
+    page === 'Byte' &&
+    !locked &&
+    !floating &&
+    data?.settings.localOnly &&
+    !!data.settings.byteOllamaModel &&
+    data.settings.speechProvider === 'local' &&
+    inactive(snapshot);
+  useEffect(() => {
+    if (!conversation) return;
+    const stop = () => talk(false);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stop();
+    };
+    if (!eligible) stop();
+    window.addEventListener('blur', stop);
+    window.addEventListener('keydown', escape);
+    const timer = setTimeout(stop, 120000); // reset after each completed turn
+    return () => {
+      window.removeEventListener('blur', stop);
+
+      window.removeEventListener('keydown', escape);
+      clearTimeout(timer);
+    };
+  }, [conversation, eligible, replies.length, speaking, !!partialReply]);
+  useEffect(() => {
+    if (conversation)
+      return () => {
+        void api('assistant.endConversation').catch(() => undefined);
+      };
+  }, [conversation]);
   const listen =
-    !!data?.settings.byteWake &&
+    !refining &&
+    !(page === 'Settings' && section === 'Tuning') &&
+    page !== 'Studio' &&
+    !!data &&
+    (conversation ? eligible : data.settings.byteWake) &&
     data.settings.localOnly &&
     data.settings.speechProvider === 'local' &&
     !floating &&
-    !speaking &&
+    (!speaking || data.settings.byteInterrupt) &&
     !locked &&
     inactive(snapshot) &&
     !partialReply;
@@ -486,7 +768,7 @@ export function App() {
       return;
     }
     const reader = new Recorder();
-    const settings = { ...data.settings, silenceStop: 1 };
+    const settings = { ...data.settings, silenceStop: speaking ? 0.4 : conversation ? 0.78 : 1 };
     let stopped = false,
       timer: ReturnType<typeof setTimeout>;
     async function loop() {
@@ -499,35 +781,59 @@ export function App() {
         try {
           const clip = await reader.stop();
           if (heard && !stopped && clip.duration > 0.4) {
-            setWakeStatus('Checking wake phrase…');
-            await api('assistant.listen', { audio: clip.audio });
+            setWakeStatus(conversation ? 'Byte is thinking…' : 'Checking wake phrase…');
+            if (
+              (await api<unknown>('assistant.listen', {
+                audio: clip.audio,
+                interrupt: speaking,
+                conversation,
+              })) === 'stop'
+            )
+              talk(false);
           }
-        } catch {
+        } catch (error) {
+          if (conversation && !stopped) {
+            talk(false);
+            setNotice(error instanceof Error ? error.message : 'Check your local speech model.');
+          }
           if (!stopped) setWakeStatus('Wake phrase unavailable. Check your local model.');
         }
         if (!stopped) timer = setTimeout(() => void loop(), heard ? 500 : 50);
       };
       try {
-        setWakeStatus('Listening for “Hey Byte”');
+        setWakeStatus(
+          conversation
+            ? 'Listening · conversation'
+            : speaking
+              ? 'Listening for “Hey Byte, stop”'
+              : 'Listening for “Hey Byte”',
+        );
         await reader.start(
           settings,
           (level, time) => {
             if (level > 0.12) heard = true;
-            if (time >= 11.5) void end();
+            if (time >= (speaking ? 2.8 : 11.5)) void end();
           },
           () => void end(),
+          true,
         );
       } catch {
-        if (!stopped) setWakeStatus('Wake microphone unavailable');
+        if (!stopped) {
+          setWakeStatus('Microphone unavailable');
+          if (conversation) {
+            talk(false);
+            setNotice('Check microphone permissions.');
+          }
+        }
       }
     }
-    timer = setTimeout(() => void loop(), 450);
+    timer = setTimeout(() => void loop(), conversation ? 230 : 450);
     return () => {
       stopped = true;
       clearTimeout(timer);
       void reader.cancel();
     };
-  }, [listen, data?.settings.microphone, data?.settings.noiseSuppression]);
+  }, [conversation, listen, speaking, data?.settings.microphone, data?.settings.noiseSuppression]);
   if (floating)
     return (
       <div className="floating">
@@ -555,11 +861,11 @@ export function App() {
                 <i key={i} style={{ height: 4 + level * (10 + (i % 4) * 5) }} />
               ))}
             </div>
-            <small>{snapshot.hold ? 'Release to finish' : 'Esc to cancel'}</small>
+            <small>{live.slice(-95) || (snapshot.hold ? 'Release to finish' : 'Esc to cancel')}</small>
           </div>
         ) : (
           <p title={snapshot.error || snapshot.warning || snapshot.text}>
-            {notice || snapshot.error || snapshot.warning || snapshot.text || 'GupShup Likho'}
+            {notice || snapshot.error || snapshot.warning || snapshot.text || 'BolKe Type'}
           </p>
         )}
         <div className="row">
@@ -602,7 +908,7 @@ export function App() {
         <div className="brand-mark">
           <AudioLines />
         </div>
-        <h1>GupShup Likho</h1>
+        <h1>BolKe Type</h1>
         <p>{bootError || 'Starting your private writing space…'}</p>
         {bootError && (
           <Button
@@ -625,12 +931,14 @@ export function App() {
   const navigation = [
     { label: 'Home', icon: Home },
     { label: 'Byte', icon: AudioLines },
+    { label: 'Studio', icon: Sparkles },
     { label: 'History', icon: History },
     { label: 'Vocabulary', icon: BookOpen },
     { label: 'AI Modes', icon: SlidersHorizontal },
     { label: 'Providers', icon: Plug },
     { label: 'Settings', icon: Settings2 },
     { label: 'Diagnostics', icon: Activity },
+    { label: 'Support & feedback', icon: Coffee },
   ];
   const today = data.history.filter((d) => new Date(d.created).toDateString() === new Date().toDateString());
   const missing = s.speechProvider === 'local' && !data.health.model.available.includes(s.localModel);
@@ -645,6 +953,25 @@ export function App() {
     setSection(section);
     setPage(next);
   };
+  const candidate =
+    !revised && edited && !s.studio.privateSession ? correction(snapshot.text, edited) : undefined;
+  const suggestion =
+    candidate && !data.vocabulary.some((w) => w.term.toLowerCase() === candidate.term.toLowerCase())
+      ? candidate
+      : undefined;
+  const saveSpelling = async () => {
+    if (!suggestion) return;
+    await api('vocabulary.save', suggestion);
+    const vocabulary = await api<Word[]>('vocabulary.list');
+    setData((old) => (old ? { ...old, vocabulary } : old));
+  };
+  const learnCorrection = async () => {
+    if (s.studio.learn) await saveSpelling();
+    else if (suggestion && !locked) {
+      const count = counts.current.add(suggestion.term, suggestion.preferred, recordSession.current);
+      if (count >= 3) suggest({ ...suggestion, count });
+    }
+  };
   const toggleRecord = () => void run(() => api('record.toggle'));
   const toast = (notice || busy) && (
     <div className="toast" role="status">
@@ -655,6 +982,7 @@ export function App() {
       </button>
     </div>
   );
+  const help = recordingHelp(snapshot.error);
   const result = (snapshot.error || snapshot.warning || snapshot.text || !inactive(snapshot)) && (
     <section className="result panel" aria-live="polite">
       <div className="section-heading">
@@ -664,14 +992,23 @@ export function App() {
             : stateLabels[snapshot.state]}
         </h2>
         {snapshot.state === 'RECORDING' && (
-          <span>
-            {formatTime(duration)} · input {Math.round(level * 100)}%
+          <span className="capture-meter" aria-live="off">
+            <span aria-hidden="true">
+              {Array.from({ length: 13 }, (_, i) => (
+                <i
+                  key={i}
+                  style={{ transform: 'scaleY(' + (0.16 + level * (0.45 + 0.39 * Math.sin(i * 2.1))) + ')' }}
+                />
+              ))}
+            </span>
+            {formatTime(duration)}
+            <small>{level > 0.01 ? 'Hearing you' : 'Listening'}</small>
           </span>
         )}
         <div className="row">
           {recording && (page !== 'Home' || !s.onboarded) && (
             <Button primary onClick={toggleRecord}>
-              Finish dictation
+              {snapshot.assistant ? 'Finish speaking' : 'Finish dictation'}
             </Button>
           )}
           {!inactive(snapshot) && (
@@ -696,10 +1033,34 @@ export function App() {
           )}
         </div>
       </div>
-      {snapshot.error && <p className="error">{snapshot.error}</p>}
+      {snapshot.error && (
+        <div className="record-help" role="alert">
+          <div>
+            <strong>{help.title}</strong>
+            <p>{help.hint}</p>
+            <details>
+              <summary>Technical details</summary>
+              <p>{snapshot.error}</p>
+            </details>
+          </div>
+          {s.onboarded && <Button onClick={() => go(help.page, help.section)}>{help.action}</Button>}
+        </div>
+      )}
+      {recording && live && (
+        <p ref={liveBox} className="live-preview">
+          <small>Live · provisional</small> {live}
+        </p>
+      )}
       {snapshot.warning && <p className="warning">{snapshot.warning}</p>}
       {inactive(snapshot) && snapshot.text && (
         <>
+          {!!snapshot.review?.length && (
+            <div className="check-terms" aria-label="Check before inserting">
+              {snapshot.review.map((term, i) => (
+                <mark key={i}>{term}</mark>
+              ))}
+            </div>
+          )}
           <textarea
             className="transcript"
             aria-label="Current transcript"
@@ -708,11 +1069,19 @@ export function App() {
           />
           <div className="row">
             <Button
+              onClick={() => {
+                setStudioInput({ text: edited ?? snapshot.text, message: '' });
+                go('Studio');
+              }}
+            >
+              Rewrite
+            </Button>
+            <Button
               onClick={() =>
-                void run(
-                  () => api('clipboard.copy', { text: edited ?? snapshot.text }),
-                  'Copied to clipboard',
-                )
+                void run(async () => {
+                  await api('clipboard.copy', { text: edited ?? snapshot.text });
+                  await learnCorrection();
+                }, 'Copied to clipboard')
               }
             >
               <Copy size={15} />
@@ -722,6 +1091,7 @@ export function App() {
               onClick={() =>
                 void run(async () => {
                   const message = await api<string>('text.insert', { text: edited ?? snapshot.text });
+                  if (!message) await learnCorrection();
                   setNotice(message || 'Paste sent to the captured application.');
                 })
               }
@@ -730,8 +1100,34 @@ export function App() {
               Insert into captured app
             </Button>
           </div>
+          {s.onboarded && !locked && (
+            <Revise
+              onOpen={setRefining}
+              key={recordSession.current}
+              s={s}
+              text={edited ?? snapshot.text}
+              blocked={!!(busy || conversation || listen)}
+              apply={(value) => {
+                markRevised(true);
+                setEdited(value);
+              }}
+            />
+          )}
+          {suggestion && !s.studio.learn && !recommendation && (
+            <div className="finish-strip">
+              <span>
+                Use “{suggestion.preferred}” for “{suggestion.term}” next time?
+              </span>
+              <Button disabled={busy} onClick={() => void run(saveSpelling, 'Spelling saved in Vocabulary')}>
+                Remember spelling
+              </Button>
+            </div>
+          )}
           {edited !== undefined && (
             <small>
+              {s.studio.learn && suggestion
+                ? 'New spelling changes will be learned locally on Copy or Insert. '
+                : ''}
               Preview edits apply to Copy and Insert here. History and the paste shortcut keep the saved
               result.
             </small>
@@ -752,6 +1148,7 @@ export function App() {
         <Onboarding
           settings={s}
           health={data.health}
+          updateHealth={(health) => setData((old) => (old ? { ...old, health } : old))}
           save={save}
           run={run}
           snapshot={snapshot}
@@ -771,14 +1168,101 @@ export function App() {
       </div>
     );
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className="app-shell" data-accent={s.studio.accent}>
+      {palette && (
+        <div className="palette-cover" onClick={() => paletteOpen(false)}>
+          <section
+            className="panel palette"
+            ref={paletteBox}
+            aria-modal="true"
+            onKeyDown={(e) => {
+              if (!['ArrowDown', 'ArrowUp', 'Tab'].includes(e.key) || e.altKey || e.ctrlKey) return;
+              const items = Array.from(
+                e.currentTarget.querySelectorAll<HTMLElement>('input,button:not(:disabled)'),
+              );
+              const index = items.indexOf(document.activeElement as HTMLElement);
+              const delta = e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1;
+              e.preventDefault();
+              items[(index + delta + items.length) % items.length]?.focus();
+            }}
+            role="dialog"
+            aria-label="Go to"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              aria-label="Find a page"
+              placeholder="Find a page or ask Byte…"
+              value={filter}
+              onChange={(e) => filterPages(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const match = navigation.find((n) => n.label.toLowerCase().includes(filter.toLowerCase()));
+                  if (match) {
+                    go(match.label);
+                    paletteOpen(false);
+                  }
+                }
+              }}
+            />
+            {filter.trim() &&
+              (['chat', 'actions'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  className="nav-item"
+                  onClick={() => {
+                    paletteOpen(false);
+                    go('Byte');
+                    void run(() => api('assistant.ask', { mode, text: filter.trim() }));
+                    filterPages('');
+                  }}
+                >
+                  {mode === 'chat' ? 'Ask Byte' : 'Run command'}
+                </button>
+              ))}
+            {(['chat', 'actions'] as const).map((mode) => (
+              <HoldButton
+                key={mode}
+                assistant={mode}
+                snapshot={snapshot}
+                shortcut={mode === 'chat' ? s.chatShortcut : s.actionShortcut}
+                onError={setNotice}
+              />
+            ))}
+            {navigation
+              .filter((n) => n.label.toLowerCase().includes(filter.toLowerCase()))
+              .map((n) => (
+                <button
+                  className="nav-item"
+                  key={n.label}
+                  onClick={() => {
+                    go(n.label);
+                    paletteOpen(false);
+                  }}
+                >
+                  <n.icon size={16} />
+                  {n.label}
+                </button>
+              ))}
+          </section>
+        </div>
+      )}
+      <aside className="sidebar" inert={palette}>
         <Brand />
+        <button
+          className="nav-item"
+          onClick={() => {
+            filterPages('');
+            paletteOpen(true);
+          }}
+        >
+          <Search size={16} />
+          Go to… <kbd>Ctrl K</kbd>
+        </button>
         <nav aria-label="Main navigation">
           {navigation.map(({ label, icon: Icon }, index) => (
             <div key={label}>
               {index === 0 && <div className="nav-caption">Workspace</div>}
-              {index === 4 && <div className="nav-caption">Preferences</div>}
+              {index === 5 && <div className="nav-caption">Preferences</div>}
               <button
                 className={page === label ? 'nav-item selected' : 'nav-item'}
                 aria-current={page === label ? 'page' : undefined}
@@ -818,8 +1302,8 @@ export function App() {
           </div>
         </div>
       </aside>
-      <div className="workspace" ref={workspace}>
-        <main className="content">
+      <div className="workspace" ref={workspace} inert={palette}>
+        <main className="content" data-page={page}>
           <header className="page-title">
             <h1>{page === 'Home' ? 'Dictation' : page}</h1>
             {wakeStatus && <small role="status">{wakeStatus}</small>}
@@ -840,6 +1324,25 @@ export function App() {
               <ChevronRight size={13} />
             </button>
           </header>
+          {offline && (
+            <div className="finish-strip" role="alert">
+              <div>
+                <strong>Local engine disconnected</strong>
+                <p>Checking the connection automatically. Your current text stays available.</p>
+              </div>
+              <Button
+                disabled={busy || !inactive(snapshot)}
+                onClick={() =>
+                  void run(async () => {
+                    await api('service.restart');
+                    await refresh();
+                  }, 'Local engine reconnected')
+                }
+              >
+                Reconnect
+              </Button>
+            </div>
+          )}
           {data.shortcutError && (
             <div className="warning row" role="alert">
               <span>{shortcutLabel(data.shortcutError)}. Use the recorder button.</span>
@@ -848,14 +1351,54 @@ export function App() {
               </button>
             </div>
           )}
-          {page !== 'Home' && result}
+          {recommendation &&
+            !locked &&
+            !s.studio.privateSession &&
+            (page === 'Home' || page === 'Byte' || page === 'Vocabulary') && (
+              <div className="finish-strip" role="status">
+                <span>
+                  Byte noticed you changed “{recommendation.term}” to “{recommendation.preferred}” in{' '}
+                  {recommendation.count} dictations. Remember this spelling?
+                </span>
+                <button
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const { term, preferred, category, notes } = recommendation;
+                      if (!data.vocabulary.some((w) => w.term.toLowerCase() === term.toLowerCase()))
+                        await api('vocabulary.save', { term, preferred, category, notes });
+                      suggest(undefined);
+                      counts.current.clear();
+                      await refresh();
+                    }, 'Vocabulary updated')
+                  }
+                >
+                  Remember
+                </button>
+                <button
+                  onClick={() => {
+                    suggest(undefined);
+                    counts.current.clear();
+                  }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+          {page !== 'Home' && (!inactive(snapshot) || snapshot.error || snapshot.warning) && result}
+          {page !== 'Home' && snapshot.text && inactive(snapshot) && !snapshot.warning && !snapshot.error && (
+            <button className="review-link" onClick={() => go('Home')}>
+              Review latest dictation <ChevronRight size={14} />
+            </button>
+          )}
           {page === 'Home' && (
             <>
               <section className="console">
                 <div className={'stage' + (recording ? ' listening' : '')}>
                   <div
                     className="wave"
-                    style={{ transform: recording ? 'scaleY(' + (0.66 + level * 0.8) + ')' : undefined }}
+                    style={{ transform: recording ? 'scaleY(' + (0.8 + level * 0.4) + ')' : undefined }}
                   />
                   <div className="stage-content">
                     <div className="eyebrow">
@@ -880,10 +1423,10 @@ export function App() {
                             className="record"
                             disabled={loading || busy}
                             onClick={() =>
-                              void run(
-                                () => api('model.download', { name: s.localModel }),
-                                'Model download started',
-                              )
+                              void run(async () => {
+                                await api('model.download', { name: s.localModel });
+                                await refresh();
+                              }, 'Model download started')
                             }
                           >
                             <Download size={17} />
@@ -928,6 +1471,14 @@ export function App() {
                     </div>
                   </div>
                 </div>
+                {loading && missing && (
+                  <progress
+                    className="download-line"
+                    aria-label="Model files downloaded"
+                    max={download.total || 1}
+                    value={download.total ? download.files : undefined}
+                  />
+                )}
                 <div className="console-controls">
                   <label title={descriptions[s.mode]}>
                     <SlidersHorizontal size={15} />
@@ -942,13 +1493,52 @@ export function App() {
                     <Globe2 size={15} />
                     <Select
                       label="Recognition language"
-                      value={language}
-                      options={['auto', 'en', 'hi']}
+                      value={
+                        s.speechProvider === 'local'
+                          ? s.studio.codeSwitch
+                            ? 'phrases'
+                            : s.studio.region || (s.studio.mixed ? 'mixed' : language)
+                          : language
+                      }
+                      options={
+                        s.speechProvider === 'local'
+                          ? [
+                              'auto',
+                              'en',
+                              'hi',
+                              'mixed',
+                              'phrases',
+                              'bn',
+                              'gu',
+                              'mr',
+                              'ta',
+                              'te',
+                              'kn',
+                              'ml',
+                              'pa',
+                              'ur',
+                              'ne',
+                            ]
+                          : ['auto', 'en', 'hi']
+                      }
                       onChange={(v) =>
                         void run(() =>
                           save({
                             ...s,
-                            language: v as Settings['language'],
+                            ...(s.speechProvider === 'local'
+                              ? {
+                                  studio: {
+                                    ...s.studio,
+                                    codeSwitch: v === 'phrases',
+                                    mixed: v === 'mixed',
+                                    region: (['auto', 'en', 'hi', 'mixed', 'phrases'].includes(v)
+                                      ? ''
+                                      : v) as Settings['studio']['region'],
+                                    fast: v === 'phrases' || s.studio.fast,
+                                  },
+                                }
+                              : {}),
+                            language: (['auto', 'en', 'hi'].includes(v) ? v : 'auto') as Settings['language'],
                             modeConfigs: {
                               ...s.modeConfigs,
                               [s.mode]: { ...s.modeConfigs[s.mode], language: 'auto' },
@@ -958,6 +1548,52 @@ export function App() {
                       }
                     />
                   </label>
+                  {s.speechProvider === 'local' && (
+                    <button
+                      className="quick-speed"
+                      title="Fast mode preloads Whisper and processes speech as you talk. Accuracy mode uses your configured beam size."
+                      aria-pressed={s.studio.fast}
+                      disabled={!inactive(snapshot)}
+                      onClick={() =>
+                        void run(
+                          () =>
+                            save({
+                              ...s,
+                              studio: {
+                                ...s.studio,
+                                fast: !s.studio.fast,
+                                warm: !s.studio.fast,
+                                codeSwitch: s.studio.fast ? false : s.studio.codeSwitch,
+                              },
+                            }),
+                          s.studio.fast
+                            ? 'Accuracy mode enabled'
+                            : 'Fast mode enabled. Whisper will preload at startup.',
+                        )
+                      }
+                    >
+                      <AudioLines size={15} />
+                      {s.studio.fast ? 'Fast' : 'Accuracy'}
+                    </button>
+                  )}
+                  <label className="output-choice" title="Local output style. Rewrites open for review.">
+                    <TextCursorInput size={15} />
+                    <select
+                      aria-label="Output style"
+                      value={s.studio.output}
+                      disabled={busy || !inactive(snapshot)}
+                      onChange={(e) => {
+                        const output = e.target.value as Settings['studio']['output'];
+                        void run(() => save({ ...s, studio: { ...s.studio, output } }));
+                      }}
+                    >
+                      <option value="Original">As spoken</option>
+                      <option value="Hinglish">Roman Hinglish</option>
+                      <option value="Hindi">हिन्दी</option>
+                      <option value="Professional English">English</option>
+                      <option value="Technical Hinglish">Tech Hinglish</option>
+                    </select>
+                  </label>
                   <button onClick={() => go('Settings', 'General')}>
                     <Mic size={15} />
                     {s.microphone ? 'Selected microphone' : 'Default microphone'}
@@ -965,7 +1601,80 @@ export function App() {
                   </button>
                 </div>
               </section>
-              {missing && download.error && <p className="error">{download.error}</p>}
+              {s.studio.output !== 'Original' && (
+                <div className="finish-strip">
+                  {s.byteOllamaModel || s.enhancementProvider === 'ollama' ? (
+                    <span>{s.studio.output} · Review each local rewrite before inserting</span>
+                  ) : (
+                    <button onClick={() => go('Settings', 'Byte')}>
+                      Choose a local Ollama model to enable {s.studio.output} →
+                    </button>
+                  )}
+                  <button
+                    onClick={() =>
+                      void run(() => save({ ...s, studio: { ...s.studio, output: 'Original' } }))
+                    }
+                  >
+                    Use original
+                  </button>
+                </div>
+              )}
+              {missing && download.error && (
+                <div role="alert" className="record-help">
+                  <div>
+                    <strong>Model download stopped</strong>
+                    <p>
+                      Check your connection and free disk space, then choose Download model again. You can
+                      also select a smaller model.
+                    </p>
+                    <details>
+                      <summary>Technical details</summary>
+                      {download.error}
+                    </details>
+                  </div>
+                  <Button onClick={() => go('Settings', 'Speech')}>Choose another model</Button>
+                </div>
+              )}
+              {!missing && inactive(snapshot) && (
+                <section className="delivery panel">
+                  <TextCursorInput size={19} />
+                  <div>
+                    <strong>After transcription</strong>
+                    <p>
+                      {s.insertion === 'auto' ? (
+                        <>
+                          Click a text field in another app. {s.shortcutMode === 'hold' ? 'Hold' : 'Press'}{' '}
+                          <Keys value={s.shortcut} />{' '}
+                          {s.shortcutMode === 'hold'
+                            ? 'while speaking, then release'
+                            : 'to start and press again to stop'}
+                          . Keep the field focused until your text appears.
+                        </>
+                      ) : s.insertion === 'copy' ? (
+                        'Your transcript goes to the clipboard. Press Ctrl + V where you want the text.'
+                      ) : (
+                        <>
+                          Review your words here. To paste, focus your editor and press{' '}
+                          <b>{shortcutLabel(s.pasteShortcut)}</b>.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <select
+                    aria-label="After transcription"
+                    value={s.insertion}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const insertion = e.target.value as Settings['insertion'];
+                      void run(() => save({ ...s, insertion }), 'Insertion preference saved');
+                    }}
+                  >
+                    <option value="auto">Insert automatically</option>
+                    <option value="preview">Preview transcript</option>
+                    <option value="copy">Copy to clipboard</option>
+                  </select>
+                </section>
+              )}
               {result}
               {s.historyEnabled && (
                 <>
@@ -1027,7 +1736,9 @@ export function App() {
                   <Empty icon={<History size={21} />}>
                     <strong>{s.historyEnabled ? 'No dictations yet' : 'History is off'}</strong>
                     {s.historyEnabled
-                      ? 'Your saved transcripts will appear here.'
+                      ? missing
+                        ? 'Set up your speech model above to get started.'
+                        : 'Try saying “Let’s meet tomorrow at three.”'
                       : 'Enable history in Privacy to save transcripts.'}
                   </Empty>
                 )}
@@ -1036,6 +1747,29 @@ export function App() {
           )}
           {page === 'Byte' && (
             <AssistantPage
+              handsFree={
+                <button
+                  className="button hands-free"
+                  aria-label={conversation ? 'Stop conversation' : 'Start hands-free chat'}
+                  aria-pressed={conversation}
+                  onClick={() => {
+                    if (!eligible && !conversation) go('Settings', 'Byte');
+                    else talk(!conversation);
+                  }}
+                  disabled={!conversation && !inactive(snapshot)}
+                  title={
+                    conversation
+                      ? 'Press Esc to stop. Leaving this window ends the conversation.'
+                      : eligible
+                        ? 'Listen for follow-up questions for up to two idle minutes'
+                        : 'Set up local speech and Ollama in Byte preferences'
+                  }
+                >
+                  <Headphones size={16} />
+                  {conversation ? 'Stop conversation' : eligible ? 'Hands-free' : 'Set up voice'}
+                </button>
+              }
+              conversation={conversation}
               partial={partialReply}
               settings={s}
               active={!inactive(snapshot)}
@@ -1058,12 +1792,27 @@ export function App() {
               )}
             />
           )}
+          <div hidden={page !== 'Studio'}>
+            {(visitedStudio || page === 'Studio') && (
+              <Suspense fallback={<p role="status">Opening Studio…</p>}>
+                <Studio
+                  active={page === 'Studio'}
+                  locked={locked}
+                  recording={!inactive(snapshot)}
+                  data={data}
+                  save={save}
+                  input={studioInput}
+                />
+              </Suspense>
+            )}
+          </div>
           {page === 'History' && <HistoryPage history={data.history} run={run} refresh={refresh} />}
           {page === 'Vocabulary' && <VocabularyPage words={data.vocabulary} run={run} refresh={refresh} />}
           {page === 'AI Modes' && <ModesPage settings={s} save={save} run={run} />}
           {page === 'Providers' && <ProvidersPage data={data} save={save} run={run} refresh={refresh} />}
           {page === 'Settings' && (
             <SettingsPage
+              blocked={!!(!inactive(snapshot) || locked || listen)}
               section={section}
               setSection={setSection}
               settings={s}
@@ -1072,6 +1821,11 @@ export function App() {
               run={run}
               refresh={refresh}
             />
+          )}
+          {page === 'Support & feedback' && (
+            <Suspense fallback={<p role="status">Opening support…</p>}>
+              <SupportPanel desktop />
+            </Suspense>
           )}
           {page === 'Diagnostics' && <Diagnostics data={data} run={run} refresh={refresh} />}
         </main>
@@ -1114,6 +1868,7 @@ function HistoryPage({
   run: Run;
   refresh: () => Promise<void>;
 }) {
+  const [versions, showVersions] = useState<{ id: string; items: { created: string; original: string }[] }>();
   const [search, setSearch] = useState('');
   const [mode, setMode] = useState('all');
   const [date, setDate] = useState('');
@@ -1159,6 +1914,44 @@ function HistoryPage({
             <details>
               <summary>Original transcript & processing</summary>
               <p>{d.original}</p>
+              <Button
+                onClick={() =>
+                  void run(async () =>
+                    showVersions({ id: d.id, items: await api('history.revisions', { id: d.id }) }),
+                  )
+                }
+              >
+                View earlier edits
+              </Button>
+              {versions?.id === d.id &&
+                (versions.items.length ? (
+                  versions.items.map((v, i) => (
+                    <div key={i} className="history-text">
+                      <small>Before {new Date(v.created).toLocaleString()}</small>
+                      <p>{v.original}</p>
+                      <Button
+                        onClick={() => {
+                          setEditing(d.id);
+                          setText(v.original);
+                        }}
+                      >
+                        Load version in editor
+                      </Button>
+                    </div>
+                  ))
+                ) : (
+                  <small>No saved edits.</small>
+                ))}
+              {d.original !== d.final && (
+                <Button
+                  onClick={() => {
+                    setEditing(d.id);
+                    setText(d.original);
+                  }}
+                >
+                  Restore original in editor
+                </Button>
+              )}
               <small>
                 {d.provider} → {d.enhancement} · {d.language} · {formatTime(d.duration)}
               </small>
@@ -1190,6 +1983,7 @@ function HistoryPage({
                     onClick={() =>
                       void run(async () => {
                         await api('history.edit', { id: d.id, text });
+                        showVersions(undefined);
                         setEditing('');
                         await refresh();
                       })
@@ -1220,6 +2014,7 @@ function HistoryPage({
                   onClick={() =>
                     void run(async () => {
                       await api('history.delete', { id: d.id });
+                      showVersions(undefined);
                       setRemove('');
                       await refresh();
                     })
@@ -1827,6 +2622,7 @@ function Models({
   );
 }
 function SettingsPage({
+  blocked,
   section,
   setSection,
   settings,
@@ -1840,6 +2636,7 @@ function SettingsPage({
   save: Save;
   run: Run;
   refresh: () => Promise<void>;
+  blocked: boolean;
   section: string;
   setSection: (v: string) => void;
 }) {
@@ -1861,12 +2658,13 @@ function SettingsPage({
         </Button>
       </div>
       <div className="tabs">
-        {['General', 'Shortcuts', 'Byte', 'Speech', 'Privacy', 'Usage'].map((t) => (
+        {['General', 'Shortcuts', 'Byte', 'Speech', 'Tuning', 'Privacy', 'Usage'].map((t) => (
           <button key={t} aria-pressed={section === t} onClick={() => setSection(t)}>
             {t === 'Shortcuts' ? 'Shortcuts & insertion' : t}
           </button>
         ))}
       </div>
+      {section === 'Tuning' && <VoiceTools s={draft} change={setDraft} health={health} blocked={blocked} />}
       <div className="settings-grid preferences">
         {section === 'Byte' && (
           <>
@@ -1941,7 +2739,7 @@ function SettingsPage({
               />
               <Field
                 label="Stop after silence (seconds)"
-                hint="0 disables automatic silence stop. Recordings are limited to 3 minutes."
+                hint="0 disables automatic silence stop. The 3-minute limit can be extended in Studio for local-only dictation."
               >
                 <input
                   type="number"
@@ -1967,6 +2765,9 @@ function SettingsPage({
                   'actionShortcut',
                   'openShortcut',
                   'pasteShortcut',
+                  'rewriteShortcut',
+                  'undoShortcut',
+                  'centerShortcut',
                 ] as const
               ).map((binding) => (
                 <ShortcutField
@@ -1983,7 +2784,7 @@ function SettingsPage({
               <Field label="After transcription">
                 <Select
                   value={draft.insertion}
-                  options={['preview', 'auto', 'copy']}
+                  options={['auto', 'preview', 'copy']}
                   onChange={(v) => update('insertion', v as Settings['insertion'])}
                 />
               </Field>
@@ -1994,8 +2795,9 @@ function SettingsPage({
                 onChange={(v) => update('restoreClipboard', v)}
               />
               <p>
-                Start with the global shortcut while your destination app has focus. Elevated apps and some
-                terminals may require manual paste.
+                Automatic insertion works when you start with your shortcut in a focused text field. If you
+                switch windows, focus the field again and press {shortcutLabel(draft.pasteShortcut)}. Review
+                flagged text and rewrites first. Use Copy for multiline text and terminals.
               </p>
             </section>
           </>
@@ -2178,7 +2980,7 @@ function SettingsPage({
 }
 function Diagnostics({ data, run, refresh }: { data: InitData; run: Run; refresh: () => Promise<void> }) {
   const rows = [
-    ['Application', `GupShup Likho ${data.version}`],
+    ['Application', `BolKe Type ${data.version}`],
     ['Local service', data.health.ok ? 'Connected over authenticated loopback' : 'Unavailable'],
     ['Python', data.health.python],
     ['Database', data.health.database],
@@ -2246,16 +3048,40 @@ function Diagnostics({ data, run, refresh }: { data: InitData; run: Run; refresh
     </section>
   );
 }
+async function checkInput() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  let context: AudioContext | undefined;
+  try {
+    context = new AudioContext();
+    const meter = context.createAnalyser();
+    meter.fftSize = 1024;
+    context.createMediaStreamSource(stream).connect(meter);
+    await context.resume();
+    const samples = new Float32Array(meter.fftSize);
+    let audible = 0;
+    for (let i = 0; i < 24; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      meter.getFloatTimeDomainData(samples);
+      if (samples.some((x) => Math.abs(x) > 0.025)) audible++;
+    }
+    return { mic: stream.getAudioTracks()[0]?.label || 'System microphone', audible: audible >= 2 };
+  } finally {
+    stream.getTracks().forEach((t) => t.stop());
+    void context?.close().catch(() => undefined);
+  }
+}
 function Onboarding({
   result,
   settings,
   health,
+  updateHealth,
   save,
   run,
   snapshot,
 }: {
   settings: Settings;
   health: Health;
+  updateHealth: (health: Health) => void;
   save: Save;
   run: Run;
   snapshot: Snapshot;
@@ -2263,6 +3089,104 @@ function Onboarding({
 }) {
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState(settings);
+  const [checking, check] = useState(false);
+  const [quick, ready] = useState<{
+    mic: string;
+    voice: string;
+    keys: string[];
+    ram: number;
+    gpu: boolean;
+    audible: boolean;
+  } | null>(null);
+  const [setupIssue, setSetupIssue] = useState('');
+  const [waiting, wait] = useState(false);
+  const model = draft.localModel;
+  const installed = health.model.available.includes(model);
+  const download = health.model.download;
+  const prepare = async () => {
+    check(true);
+    setSetupIssue('');
+    try {
+      const { mic, audible } = await checkInput();
+      const [hardware, voices, info] = await Promise.all([
+        api<{ ram: number }>('studio.hardware'),
+        api<string[]>('assistant.voices').catch(() => []),
+        api<InitData>('init'),
+      ]);
+      const voice = chooseVoice(voices, draft.byteVoice);
+      const next: Settings = {
+        ...draft,
+        localOnly: true,
+        speechProvider: 'local',
+        device: 'auto',
+        microphone: '',
+        localModel: chooseModel(
+          health.model.available,
+          health.model.gpuCount > 0 && !health.model.gpuFailed,
+          hardware.ram,
+        ),
+        byteVoice: voice,
+        byteLanguage: 'en',
+        shortcutMode: 'hold',
+        studio: { ...draft.studio, fast: true, warm: true, live: !draft.studio.privateSession },
+      };
+      const keys: string[] = [];
+      const conflicts = info.shortcutError?.split(': ')[1]?.split(', ') ?? [];
+      let f = 1;
+      for (const key of [
+        'shortcut',
+        'pushShortcut',
+        'chatShortcut',
+        'actionShortcut',
+        'openShortcut',
+        'pasteShortcut',
+        'rewriteShortcut',
+        'undoShortcut',
+        'centerShortcut',
+      ] as const) {
+        if (!next[key] || !conflicts.includes(next[key])) continue;
+        let alt = '';
+        do {
+          alt = 'Control+Alt+Shift+F' + f++;
+        } while (Object.values(next).includes(alt));
+        keys.push(shortcutLabel(next[key]) + ' → ' + shortcutLabel(alt));
+        next[key] = alt;
+      }
+      setDraft(next);
+      ready({
+        mic,
+        voice: voice || 'Windows default',
+        keys,
+        ram: hardware.ram,
+        gpu: health.model.gpuCount > 0 && !health.model.gpuFailed,
+        audible,
+      });
+    } catch (e) {
+      setSetupIssue(
+        e instanceof DOMException
+          ? microphoneIssue(e)
+          : e instanceof Error
+            ? e.message
+            : 'Check the microphone and try again.',
+      );
+    } finally {
+      check(false);
+    }
+  };
+  useEffect(() => {
+    if (!waiting || !quick || step !== 0) return;
+    if (!installed && download.state !== 'downloading') {
+      wait(false);
+      setSetupIssue(download.error || 'Download interrupted. Choose Download again to resume.');
+      return;
+    }
+    if (!installed) return;
+    wait(false);
+    void run(async () => {
+      await save(draft);
+      setStep(6);
+    });
+  }, [waiting, installed, step, quick, download]);
   const steps = [
     'Welcome',
     'Microphone',
@@ -2283,8 +3207,12 @@ function Onboarding({
               key={name}
               aria-current={i === step ? 'step' : undefined}
               aria-label={'Onboarding: ' + name}
-              disabled={!inactive(snapshot)}
-              onClick={() => setStep(i)}
+              disabled={checking || !inactive(snapshot)}
+              onClick={() => {
+                wait(false);
+                ready(null);
+                setStep(i);
+              }}
             >
               <span>{i + 1}</span>
               {name}
@@ -2293,13 +3221,19 @@ function Onboarding({
         </nav>
       </aside>
       <div className="guide" key={step}>
+        <progress
+          className="setup-progress"
+          max={steps.length}
+          value={step + 1}
+          aria-label="Setup progress"
+        />
         <div className="eyebrow">
           Setup · {step + 1} of {steps.length}
         </div>
         <h1>
           {
             [
-              'Welcome to GupShup Likho',
+              'Welcome to BolKe Type',
               'Check your microphone',
               'Choose a Whisper model',
               'Choose speech recognition',
@@ -2311,17 +3245,124 @@ function Onboarding({
           }
         </h1>
         {step === 0 && (
-          <p>
-            Turn speech into text in your Windows apps. Set up your microphone and download a speech model to
-            dictate offline. No account required.
-          </p>
-        )}
-        {step === 0 && (
-          <div className="setup-art">
-            <div className="floating-mic">
-              <Mic size={29} />
-            </div>
-          </div>
+          <section className="quick-setup" aria-live="polite">
+            {!quick ? (
+              <>
+                <h2>Let’s check your setup</h2>
+                <p>
+                  Say “Hello Byte” when you start the check. We’ll test the microphone and recommend a local
+                  speech model for your PC. No audio is saved.
+                </p>
+                {setupIssue && (
+                  <div className="warning" role="alert">
+                    {setupIssue} <Button onClick={() => setStep(1)}>Choose microphone</Button>
+                  </div>
+                )}
+                <Button primary disabled={checking || !inactive(snapshot)} onClick={() => void run(prepare)}>
+                  <Mic size={16} />
+                  {checking ? 'Say “Hello Byte”…' : 'Check my setup'}
+                </Button>
+                <small>Prefer to choose each setting? Select Continue below.</small>
+              </>
+            ) : (
+              <>
+                <h2>Recommended for this PC</h2>
+                <dl>
+                  {[
+                    ['Your PC', quick.ram + ' GB RAM · ' + (quick.gpu ? 'GPU available' : 'CPU processing')],
+                    ['Microphone', quick.mic],
+                    [
+                      'Offline speech',
+                      'Whisper ' + display(model) + (installed ? ' · Installed' : ' · Download required'),
+                    ],
+                    ['Hold to talk', shortcutLabel(draft.shortcut)],
+                    ['Byte voice', quick.voice],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {!quick.audible && (
+                  <div className="finish-strip">
+                    <span>No clear input during the check. Try speaking closer to the mic.</span>
+                    <Button
+                      disabled={checking || waiting}
+                      onClick={() => {
+                        ready(null);
+                        void run(prepare);
+                      }}
+                    >
+                      Test again
+                    </Button>
+                  </div>
+                )}
+                {download.state === 'downloading' && (
+                  <progress
+                    aria-label="Model download"
+                    max={download.total || 1}
+                    value={download.total ? download.files : undefined}
+                  />
+                )}
+                {health.model.available.includes(draft.localModel) && (
+                  <VoiceSetup s={draft} change={setDraft} health={health} blocked={!inactive(snapshot)} />
+                )}
+                {quick.keys.length > 0 && (
+                  <small>Conflicting shortcuts will change · {quick.keys.join(' · ')}</small>
+                )}
+                <small>
+                  Fast mode · Model preloading · {draft.studio.live ? 'Live text' : 'Private session'} ·{' '}
+                  {draft.insertion === 'auto' ? 'Auto insert' : display(draft.insertion)}
+                </small>
+                {(setupIssue || download.error) && !installed && !waiting && (
+                  <p role="alert">{setupIssue || download.error} Check your connection and retry.</p>
+                )}
+                <Button
+                  primary
+                  disabled={waiting || download.state === 'downloading' || !inactive(snapshot)}
+                  onClick={() =>
+                    void run(async () => {
+                      if (installed) {
+                        await save(draft);
+                        setStep(6);
+                        return;
+                      }
+                      setSetupIssue('');
+                      await api('model.download', { name: model });
+                      const status = await api<Health>('health');
+                      updateHealth(status);
+                      if (status.model.download.state === 'failed') throw Error(status.model.download.error);
+                      if (status.model.available.includes(model)) {
+                        await save(draft);
+                        setStep(6);
+                      } else wait(true);
+                    })
+                  }
+                >
+                  {download.state === 'downloading'
+                    ? 'Downloading ' +
+                      display(download.model) +
+                      ' · ' +
+                      download.files +
+                      ' of ' +
+                      (download.total || '…')
+                    : installed
+                      ? 'Apply and try dictation'
+                      : 'Download from Hugging Face and try'}
+                </Button>
+                <Button
+                  disabled={waiting}
+                  onClick={() => {
+                    ready(null);
+                    setDraft(settings);
+                  }}
+                >
+                  Reset recommendations
+                </Button>
+              </>
+            )}
+          </section>
         )}
         {step === 1 && <Microphone settings={draft} change={setDraft} run={run} />}
         {step === 2 && <Models health={health} settings={draft} change={setDraft} run={run} />}
@@ -2341,13 +3382,25 @@ function Onboarding({
           </>
         )}
         {step === 4 && (
-          <Field label="Default dictation mode">
-            <Select
-              value={draft.mode}
-              options={modes}
-              onChange={(v) => setDraft({ ...draft, mode: v as Mode })}
-            />
-          </Field>
+          <>
+            <Field label="Default dictation mode">
+              <Select
+                value={draft.mode}
+                options={modes}
+                onChange={(v) => setDraft({ ...draft, mode: v as Mode })}
+              />
+            </Field>
+            <Field
+              label="After transcription"
+              hint="Automatic insertion types into the app where you start dictation. It never presses Send."
+            >
+              <Select
+                options={['auto', 'preview', 'copy']}
+                value={draft.insertion}
+                onChange={(v) => setDraft({ ...draft, insertion: v as Settings['insertion'] })}
+              />
+            </Field>
+          </>
         )}
         {step === 5 && (
           <>
@@ -2391,20 +3444,32 @@ function Onboarding({
             </Button>
           </>
         )}
+        {step === 6 && snapshot.state === 'COMPLETED' && snapshot.text && (
+          <div className="finish-strip" role="status">
+            <strong>First transcript ready</strong>
+            <Button primary onClick={() => setStep(7)}>
+              Use my setup
+            </Button>
+          </div>
+        )}
         {step === 7 && (
           <p>
-            You’re ready to speak your mind. For insertion, put the cursor in your writing app and{' '}
-            {draft.shortcutMode === 'hold' ? 'hold' : 'press'} {shortcutLabel(draft.shortcut)}
+            Try it in Notepad. Click a blank line and {draft.shortcutMode === 'hold' ? 'hold' : 'press'}{' '}
+            {shortcutLabel(draft.shortcut)}
             {draft.shortcutMode === 'hold'
               ? ' while speaking, then release to transcribe.'
               : ' to start and again to stop.'}{' '}
-            {draft.pushShortcut && 'Or hold ' + shortcutLabel(draft.pushShortcut) + ' while speaking.'}
+            {draft.insertion === 'auto'
+              ? 'Keep the field focused until your text appears.'
+              : draft.insertion === 'copy'
+                ? 'Press Ctrl + V to paste your text.'
+                : 'Check the transcript in Home before inserting.'}
           </p>
         )}
         <div className={step === 6 ? 'sample-step' : ''}>{result}</div>
         <div className="onboarding-actions">
           <Button
-            disabled={!inactive(snapshot)}
+            disabled={checking || !inactive(snapshot)}
             primary={step === 7}
             onClick={() => void run(() => save({ ...draft, onboarded: true }))}
           >
@@ -2417,8 +3482,8 @@ function Onboarding({
           )}
           {step < 7 && (
             <Button
-              primary
-              disabled={!inactive(snapshot)}
+              primary={!quick || step !== 0}
+              disabled={waiting || checking || !inactive(snapshot)}
               onClick={() =>
                 void run(async () => {
                   await save(draft);

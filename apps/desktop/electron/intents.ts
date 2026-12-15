@@ -72,6 +72,10 @@ function message(q: string, contacts: string): Intent {
 export function parseIntent(raw: string, contacts = '', now = new Date()): Intent {
   const request = raw
     .trim()
+    .replace(/^(?:हे|है)\s+बाइट[,.! ]+/u, '')
+    .replace(/^(?:ओपन|ओपेन)\s+/u, 'open ')
+    .replace(/^(?:वीएस कोड|वी एस कोड|वीएसकोड|vs coat|vs chord)(?=\s+(?:open|kholo|खोल|ओपन))/i, 'VS Code')
+    .replace(/\s+(?:खोल दो|खोल देना|khol dena|kholna|खोलना)([.!?।]*)$/i, ' kholo$1')
     .replace(
       /^(?:(?:hey\s+)?(?:byte|bite|बाइट)[, .!]+|(?:can|could|would) you\s+|please\s+|प्लीज\s+|कृपया\s+)+/i,
       '',
@@ -93,6 +97,8 @@ export function parseIntent(raw: string, contacts = '', now = new Date()): Inten
     .replace(/\s+(?:open kar do|open kardo|ओपन करो|ओपन कर दो|खोल दीजिए|khol do)$/i, ' kholo')
     .trim();
   const s = q.toLowerCase();
+  if (/^(?:isko samjhao|इसे समझाओ|ye error samjhao|यह एरर समझाओ)$/i.test(q))
+    return { kind: 'explain', value: '' };
   if (
     /^(?:what(?:'s| is) on (?:my |the )?screen|describe (?:my |the )?screen|screen pe kya hai|स्क्रीन पर क्या है)$/i.test(
       q,
@@ -100,7 +106,7 @@ export function parseIntent(raw: string, contacts = '', now = new Date()): Inten
   )
     return { kind: 'screen' };
   if (
-    /^(?:pause|play|resume|toggle)(?: the)? (?:music|song|playback|spotify|media)$|^(?:music|गाना) (?:pause karo|चलाओ|रोको)$/i.test(
+    /^(?:pause|play|resume|toggle|पॉज़)(?: the)? (?:music|song|playback|spotify|media)$|^(?:music|गाना) (?:pause karo|चलाओ|रोको)$/i.test(
       q,
     )
   )

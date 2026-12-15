@@ -56,3 +56,42 @@ Byte SHALL ask before screen analysis and file changes even when automatic app l
 #### Scenario: Describe a screen
 - **WHEN** the user approves a one-time description
 - **THEN** only the selected display image is sent to the local vision model
+
+### Requirement: Interruptible local voice
+Byte SHALL reuse the Kokoro engine between replies and stop active playback on a new voice request. Listening for a spoken interruption SHALL require separate opt-in.
+
+#### Scenario: Interrupt during speech
+- **WHEN** Byte recognizes “Hey Byte, stop” during an enabled interruption session
+- **THEN** playback stops and no desktop command runs from the interruption clip
+
+### Requirement: Ordered desktop steps
+Byte SHALL support up to five supported steps and keep the approval policy for each step.
+
+#### Scenario: Approval declined
+- **WHEN** a user declines a file change in a sequence
+- **THEN** later steps are skipped and the outcome is shown
+
+#### Scenario: Quoted actions in messages
+- **WHEN** a message body contains another command
+- **THEN** the body stays in the draft and the embedded command does not run
+
+### Requirement: Speech animation
+Byte SHALL use local Kokoro audio levels for mouth movement when motion is enabled.
+
+#### Scenario: End playback
+- **WHEN** playback finishes or stops
+- **THEN** Byte stops animating speech
+
+### Requirement: Multilingual speech profiles
+Byte SHALL offer automatic, English, Hindi and Hinglish input independently from the response language.
+
+#### Scenario: Mixed speech
+- **WHEN** the local Hinglish profile is selected
+- **THEN** Byte requests Hindi recognition with English terminology hints and leaves ordinary dictation unchanged
+
+### Requirement: Private follow-up questions
+Byte SHALL retain an approved local reference for up to three minutes in local-only Ollama sessions.
+
+#### Scenario: Clear context
+- **WHEN** a user says “Clear context” or locks Windows
+- **THEN** later questions cannot access the reference

@@ -1186,3 +1186,65 @@ meter {
 .shortcut-field .shortcut-error {
   color: var(--danger);
 }
+.delivery,
+.record-help {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.delivery {
+  padding: 16px 20px;
+  margin-top: 14px;
+}
+.delivery > svg {
+  color: var(--accent);
+}
+.delivery > div,
+.record-help > div {
+  flex: 1 1 255px;
+  min-width: 0;
+}
+.delivery p,
+.record-help p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
+  line-height: 1.55;
+}
+.delivery b {
+  color: var(--text);
+  font-weight: 550;
+}
+.delivery select {
+  width: auto;
+  max-width: 100%;
+}
+.record-help {
+  border-left: 3px solid var(--warning);
+  padding: 14px 18px;
+  border-radius: 6px 12px 12px 6px;
+  background: var(--sidebar);
+  overflow-wrap: anywhere;
+}
+.record-help summary {
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  margin-top: 8px;
+}
+.console-controls {
+  flex-wrap: wrap;
+}
+.console-controls .quick-speed {
+  margin-left: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 5px 10px;
+  gap: 5px;
+}
+.console-controls .quick-speed[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--soft);
+  border-color: transparent;
+}

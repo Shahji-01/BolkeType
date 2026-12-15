@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, screen, clipboard, type MenuItemConstructorOp
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Controller } from './controller';
+import { companions } from '../../../packages/shared/contracts';
 import type { AppEvent, BytePreferences } from '../../../packages/shared/contracts';
 
 const sizes = [96, 128, 176];
@@ -98,6 +99,7 @@ export class ByteWindow {
     this.hideTimer = setTimeout(() => this.clearCaption(), 3200);
   }
   clearCaption() {
+    this.liveCaption = false;
     clearTimeout(this.hideTimer);
     this.caption = undefined;
     this.ready = false;
@@ -106,7 +108,7 @@ export class ByteWindow {
     win?.destroy();
     if (win) this.refreshEscape();
   }
-  private prefs: BytePreferences = { visible: false, size: 128 };
+  private prefs: BytePreferences = { visible: false, size: 128, companion: 'Byte' };
   private position?: { x: number; y: number };
   private file = path.join(app.getPath('userData'), 'byte.json');
   private timer?: ReturnType<typeof setTimeout>;
@@ -115,13 +117,18 @@ export class ByteWindow {
     private controller: Controller,
     private preload: string,
     private url: string,
-    private open: (settings: boolean | 'assistant') => void,
+    private open: (settings: boolean | 'assistant' | 'studio' | 'palette') => void,
     private changed: (event: AppEvent) => void,
     private refreshEscape: () => void,
   ) {
     try {
       const p = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      if (sizes.includes(p.size)) this.prefs = { visible: p.visible === true, size: p.size };
+      if (sizes.includes(p.size))
+        this.prefs = {
+          visible: p.visible === true,
+          size: p.size,
+          companion: companions.includes(p.companion) ? p.companion : 'Byte',
+        };
       if (Number.isSafeInteger(p.x) && Number.isSafeInteger(p.y)) this.position = { x: p.x, y: p.y };
     } catch {
       /* First launch uses the hidden default. */
@@ -140,6 +147,33 @@ export class ByteWindow {
       /* Keep session preferences if the profile is read-only. */
     }
   }
+  private savedSpot?: { x: number; y: number };
+  private liveCaption = false;
+  live(text: string) {
+    const short = text.slice(-155);
+    if (!this.liveCaption || !this.caption) {
+      this.showCaption(short, true);
+      this.liveCaption = true;
+    }
+    if (this.caption) {
+      this.caption.text = short;
+      this.startCaption(1);
+    }
+  }
+  avoid(p: { x: number; y: number }) {
+    if (!this.window || !this.position || this.savedSpot) return;
+    const { x, y } = this.position,
+      side = this.prefs.size;
+    if (p.x < x - 32 || p.x > x + side + 32 || p.y < y - 48 || p.y > y + side + 48) return;
+    const a = screen.getDisplayNearestPoint(p).workArea;
+    this.savedSpot = { x, y };
+    this.position = {
+      x,
+      y: p.y - side - 70 >= a.y ? p.y - side - 70 : Math.min(a.y + a.height - side, p.y + 70),
+    };
+    this.layout();
+    this.send({ type: 'assistant.reaction', mood: 'landed' });
+  }
   private layout() {
     const win = this.window;
     if (!win || win.isDestroyed()) return;
@@ -155,6 +189,7 @@ export class ByteWindow {
     this.placeCaption();
   }
   move(dx: number, dy: number) {
+    this.savedSpot = undefined;
     if (!this.position) return;
     this.position = { x: this.position.x + dx, y: this.position.y + dy };
     this.layout();
@@ -162,7 +197,13 @@ export class ByteWindow {
     this.timer = setTimeout(() => this.persist(), 250);
   }
   set(value: BytePreferences) {
+    if (this.savedSpot) {
+      this.position = this.savedSpot;
+      this.savedSpot = undefined;
+    }
+    value = { ...this.prefs, ...value };
     this.prefs = value;
+    this.window?.setTitle(value.companion ?? 'Byte');
     this.sync();
     this.persist();
     this.changed({ type: 'byte.preferences', value });
@@ -181,7 +222,7 @@ export class ByteWindow {
       return;
     }
     const win = (this.window = new BrowserWindow({
-      title: 'Byte',
+      title: this.prefs.companion ?? 'Byte',
       width: this.prefs.size,
       height: this.prefs.size,
       transparent: true,
@@ -222,6 +263,17 @@ export class ByteWindow {
     });
   }
   send(event: AppEvent) {
+    if (event.type === 'state' && event.snapshot.state !== 'RECORDING') {
+      if (this.liveCaption) {
+        this.liveCaption = false;
+        this.clearCaption();
+      }
+      if (this.savedSpot && ['IDLE', 'FAILED', 'CANCELLED', 'COMPLETED'].includes(event.snapshot.state)) {
+        this.position = this.savedSpot;
+        this.savedSpot = undefined;
+        this.layout();
+      }
+    }
     if (event.type === 'state')
       event = {
         type: 'byte.state',
@@ -231,6 +283,8 @@ export class ByteWindow {
           (Boolean(event.snapshot.warning) || this.controller.settings.insertion === 'preview'),
       };
     if (
+      event.type === 'byte.preferences' ||
+      event.type === 'studio.look' ||
       event.type === 'assistant.reaction' ||
       event.type === 'assistant.speaking' ||
       event.type === 'byte.state' ||
@@ -267,6 +321,7 @@ export class ByteWindow {
     if (c.machine.active) add('Cancel dictation', () => c.cancel());
     if (snapshot.canRetry) add('Retry dictation', () => c.retry());
     if (snapshot.state === 'COMPLETED' && snapshot.text) {
+      if (c.canUndo) add('Undo last insertion', () => c.undo());
       add('Copy transcript', () => clipboard.writeText(snapshot.text));
       add('Insert transcript', async () => {
         if (await c.insert(snapshot.text)) this.open(false);
@@ -277,9 +332,20 @@ export class ByteWindow {
     if (items.length) items.push({ type: 'separator' });
     Menu.buildFromTemplate([
       ...items,
-      { label: 'Talk to Byte', click: () => this.open('assistant') },
-      { label: 'Open GupShup Likho', click: () => this.open(false) },
+      { label: 'Quick commands', click: () => this.open('palette') },
+      { label: 'Writing Studio', click: () => this.open('studio') },
+      { label: 'Talk to ' + this.prefs.companion, click: () => this.open('assistant') },
+      { label: 'Open BolKe Type', click: () => this.open(false) },
       { label: 'Settings', click: () => this.open(true) },
+      {
+        label: 'Companion',
+        submenu: companions.map((companion) => ({
+          label: companion,
+          type: 'radio' as const,
+          checked: this.prefs.companion === companion,
+          click: () => this.set({ ...this.prefs, companion }),
+        })),
+      },
       {
         label: 'Size',
         submenu: sizes.map((size) => ({
@@ -296,9 +362,9 @@ export class ByteWindow {
           this.set(this.prefs);
         },
       },
-      { label: 'Hide Byte', click: () => this.set({ ...this.prefs, visible: false }) },
+      { label: 'Hide ' + this.prefs.companion, click: () => this.set({ ...this.prefs, visible: false }) },
       { type: 'separator' },
-      { label: 'Quit GupShup Likho', click: () => app.quit() },
+      { label: 'Quit BolKe Type', click: () => app.quit() },
     ]).popup();
   }
   dispose() {

@@ -13,6 +13,12 @@ jobs:
   build:
     runs-on: windows-latest
     environment: windows-signing
+    env:
+      SITE_SUPPORT_EMAIL: ${{ vars.SITE_SUPPORT_EMAIL }}
+      SITE_UPI: ${{ vars.SITE_UPI }}
+      SITE_PAYEE: ${{ vars.SITE_PAYEE }}
+      SITE_CHECKOUT: ${{ vars.SITE_CHECKOUT }}
+      SITE_URL: ${{ vars.SITE_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,18 +45,31 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $exe = "release/$version/GupShup-Likho-Setup-$version.exe"
+          $exe = "release/$version/BolKe-Type-Setup-$version.exe"
           if ((Get-AuthenticodeSignature -FilePath $exe).Status -ne 'Valid') { throw 'Invalid signing certificate' }
+          $desktop = "release/$version/win-unpacked/BolKe Type.exe"
+          $engine = "release/$version/win-unpacked/resources/ai-engine/gupshup-engine.exe"
+          foreach ($file in @($desktop, $engine)) {
+            if ((Get-AuthenticodeSignature -FilePath $file).Status -ne 'Valid') { throw "Unsigned binary $file" }
+          }
+          if (-not (Select-String -Path "release/$version/win-unpacked/resources/app-update.yml" -Pattern '^publisherName:' -Quiet)) { throw 'Missing update publisher' }
+          .\.venv\Scripts\python.exe scripts/package-vscode.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run site:build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run site:test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:SITE_SIGNED = "true"
           node scripts/prepare-pages.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/test-launch.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/test-sponsors.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            release/*/GupShup-Likho-Setup-*.exe*
+            release/*/BolKe-Type-Setup-*.exe*
             !release/website/**
             release/*/latest.yml
       - uses: actions/upload-pages-artifact@v3
@@ -76,6 +95,11 @@ jobs:
           flags=()
           if [ "$PUBLISH" != true ]; then flags+=(--draft); fi
           gh release create "v$version" --target "$GITHUB_SHA" --generate-notes "${flags[@]}" artifacts/"$version"/*
+          if [ "$PUBLISH" = true ]; then
+            url="https://github.com/Shahji-01/GupShup-Liko/releases/download/v$version/BolKe-Type-Setup-$version.exe"
+            curl --retry 4 --retry-all-errors -fsIL "$url" -o /dev/null
+            curl --retry 4 --retry-all-errors -fsSL "$url.sha256" | cmp - "artifacts/$version/BolKe-Type-Setup-$version.exe.sha256"
+          fi
   deploy:
     if: inputs.publish
     needs: release

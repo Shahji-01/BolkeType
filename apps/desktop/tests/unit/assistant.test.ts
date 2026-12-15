@@ -21,6 +21,26 @@ const email: MessageDraft = {
 };
 const msg: MessageDraft = { ...email, channel: 'whatsapp', to: '+919000000000' };
 const contacts = 'Rahul | +919000000000 | test@example.org\nराहुल | +919000000000 | test@example.org';
+it('answers setup questions using current shortcuts without invoking a provider', async () => {
+  const { assistant, settings, reply, answer } = fixture();
+  settings.shortcut = 'Control+Shift+J';
+  await assistant.run('chat', 'Mera shortcut kya hai?');
+  expect(reply.mock.calls[0][0].answer).toContain('Ctrl + Shift + J');
+  await assistant.run('chat', 'टेक्स्ट नहीं आया');
+  expect(reply.mock.calls[1][0].answer).toContain('paste');
+  expect(answer).not.toHaveBeenCalled();
+  assistant.dispose();
+});
+it('omits private questions from the next conversation turn', async () => {
+  const { assistant, settings, answer } = fixture();
+  settings.byteOllamaModel = 'local';
+  settings.studio.privateSession = true;
+  await assistant.run('chat', 'What is a private draft?');
+  settings.studio.privateSession = false;
+  await assistant.run('chat', 'What is a public draft?');
+  expect(answer.mock.calls[1][3]).toEqual([]);
+  assistant.dispose();
+});
 function fixture() {
   const settings = { ...structuredClone(defaults), byteContacts: contacts };
   const reply = vi.fn<(r: ByteReply) => void>();
@@ -38,6 +58,35 @@ function fixture() {
 }
 beforeEach(() => vi.clearAllMocks());
 describe('Byte commands', () => {
+  it('keeps conversation local, answers in English and never dispatches actions', async () => {
+    const { assistant, settings, answer } = fixture();
+    settings.byteOllamaModel = 'test-local';
+    settings.localOnly = true;
+    settings.bytePermission = 'automatic';
+    await assistant.converse('Google kholo');
+    await assistant.converse('Send Rahul a WhatsApp message');
+    expect(answer.mock.calls[0][1]).toContain('Always answer in English');
+    expect(answer.mock.calls[1][3]).toEqual(['Google kholo', 'Open Google']);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.outlook).not.toHaveBeenCalled();
+    expect(mocks.business).not.toHaveBeenCalled();
+    assistant.endConversation();
+    await assistant.converse('hello');
+    expect(answer.mock.calls[2][3]).toEqual([]);
+    settings.localOnly = false;
+    await expect(assistant.converse('hello')).rejects.toThrow(/local/);
+    assistant.dispose();
+  });
+  it('cancels waiting routines before the next step', async () => {
+    const { assistant, settings } = fixture();
+    settings.bytePermission = 'automatic';
+    settings.studio.routines = [{ name: 'Test', steps: ['Wait 1 second', 'Open Google'] }];
+    const task = assistant.run('actions', 'Run routine Test');
+    assistant.cancel();
+    await expect(task).rejects.toThrow();
+    expect(mocks.open).not.toHaveBeenCalled();
+    assistant.dispose();
+  });
   it.each([
     ['Open Google.', { kind: 'open', app: 'google' }],
     ['Hey Byte, could you please open V S Code?', { kind: 'open', app: 'code' }],
@@ -193,6 +242,71 @@ describe('Byte commands', () => {
     settings.bytePermission = 'restricted';
     await expect(assistant.draft(email)).rejects.toThrow();
     await assistant.run('actions', 'open google');
+    expect(mocks.open).not.toHaveBeenCalled();
+    assistant.dispose();
+  });
+});
+describe('Byte sequences and context', () => {
+  it('runs supported tasks in order from a single Hinglish request', async () => {
+    const { assistant, settings, reply } = fixture();
+    settings.bytePermission = 'automatic';
+    await assistant.run('chat', 'Google kholo phir YouTube kholo phir search for red and blue');
+    expect(mocks.open.mock.calls.map((c) => c[0])).toEqual([
+      'https://www.google.com/',
+      'https://www.youtube.com/',
+      'https://www.google.com/search?q=red%20and%20blue',
+    ]);
+    expect(reply).toHaveBeenCalledTimes(1);
+    assistant.dispose();
+  });
+  it('stops after a denial', async () => {
+    const { assistant, reply } = fixture();
+    mocks.dialog.mockResolvedValueOnce({ response: 0 });
+    await assistant.run('actions', 'Open Google, then open YouTube');
+    expect(mocks.dialog).toHaveBeenCalledTimes(1);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(reply.mock.calls[0][0].answer).toContain('skipped');
+    assistant.dispose();
+  });
+  it('does not run text inside a message', async () => {
+    const { assistant, settings, reply } = fixture();
+    settings.bytePermission = 'automatic';
+    await assistant.run('chat', 'Message Rahul saying hello then open Google');
+    expect(reply.mock.calls[0][0].draft?.body).toContain('then open Google');
+    expect(mocks.open).not.toHaveBeenCalled();
+    assistant.dispose();
+  });
+  it('keeps a local reference separate from saved chat and clears it on request', async () => {
+    const { assistant, settings, answer } = fixture();
+    settings.byteOllamaModel = 'local';
+    settings.localOnly = true;
+    await assistant.run('actions', 'Explain: private snippet');
+    await assistant.run('chat', 'How do I fix it?');
+    expect(answer.mock.calls[1][0]).toContain('private snippet');
+    await assistant.run('chat', 'Clear context');
+    await assistant.run('chat', 'How do I fix it?');
+    expect(JSON.stringify(answer.mock.calls[2])).not.toContain('private snippet');
+    assistant.dispose();
+  });
+});
+describe('Saved routines', () => {
+  it('runs known tasks with the current permission and stops at a rejected draft', async () => {
+    const { assistant, settings, reply } = fixture();
+    settings.bytePermission = 'automatic';
+    settings.studio.routines = [
+      { name: 'Morning', steps: ['Open Google', 'Message Rahul saying I am ready'] },
+    ];
+    await assistant.run('chat', 'Run routine Morning.');
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(reply.mock.calls[0][0].draft?.body).toContain('ready');
+    expect(mocks.business).not.toHaveBeenCalled();
+    assistant.dispose();
+  });
+  it('rejects an unsupported step before starting', async () => {
+    const { assistant, settings } = fixture();
+    settings.bytePermission = 'automatic';
+    settings.studio.routines = [{ name: 'Morning', steps: ['Open Google', 'Delete everything'] }];
+    await assistant.run('chat', 'Run routine Morning');
     expect(mocks.open).not.toHaveBeenCalled();
     assistant.dispose();
   });

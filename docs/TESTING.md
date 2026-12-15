@@ -1,5 +1,42 @@
 # Verification
 
+## Companion and recovery checks
+
+Run `npm.cmd run test:packaged -- companions.spec.ts caption.spec.ts restart.spec.ts`. The restart test interrupts only the renderer in its temporary test profile. It requires the synthetic microphone fixture and downloaded Small model. Verify the encrypted file survives and the recorder returns to Cancelled. The companion check uses simulated microphone levels and verifies the selected companion survives a restart.
+
+Run `.venv/Scripts/python.exe -m pytest services/ai-engine/tests/test_live.py` for the native control check. It uses a hidden Windows Edit control with a simulated foreground report. For a manual check, use a blank standard Windows edit field, select local Fast dictation with automatic insertion and turn on live typing. Pause between phrases. Change the caret after the first phrase and verify the next phrase stays in preview. No automatic typing should occur in a recognized password field.
+
+## Release latency
+
+To measure release near the end of active speech, set `$env:GUPSHUP_SPOKEN_TAIL = "1"` before running the speed test below. This variant uses the full synthetic sentence with automatic language detection and stops near 8.1, 8.4 and 8.7 seconds. Clear the flag with `Remove-Item Env:GUPSHUP_SPOKEN_TAIL` for the pause test.
+
+Run `npm.cmd run test:e2e -- draft-fields.spec.ts` for a headless check of formatted mixed-language text in five local Chromium field types. It uses browser input and cannot verify global shortcuts or Windows input dispatch.
+
+Run `npm.cmd run test:packaged -- speed.spec.ts` with the English fixture and Small model below. The test feeds 3.65 seconds of fixture audio followed by silence and stops at approximately 4.2 and 8.4 seconds. It measures elapsed wall time from requesting Stop to the completed transcript in preview mode. The setup check selects the installed Small model and enables preloading. The runs share warm weights. The test also checks that provisional text appears before Stop. No measurement here includes physical key release, clipboard delivery or editor rendering.
+
+For an isolated editor test, close other copies and leave the keyboard and mouse idle. Set `$env:GUPSHUP_DIRECT_TEST = "1"` in PowerShell for direct typing. Run `npm.cmd run test:packaged -- --windows-apps windows-apps.spec.ts`. Unset that variable to test ordinary paste. If Windows denies foreground focus, the test deliberately stops before issuing the shortcut. The output verifies editor contents when focus is available. Chrome checks self-contained input, textarea and editable HTML fixtures. These cannot validate vendor-specific keyboard handlers. The Word check uses an unsaved, isolated document. Cursor requires a local installation. Verify real Gmail, ChatGPT, WhatsApp and Discord draft fields separately without sending.
+
+## Voice workspace checks
+
+After packaging, run `npm.cmd run site:build`, `npm.cmd run site:test`, `node scripts/test-pair.mjs` and `node scripts/test-vscode.mjs`. Chrome is required. The VS Code check uses a simulated extension host. The pairing test exercises mutual verification and bounded binary transfer in two local browser contexts.
+
+For the integrated check, use a test computer with Chrome, local Ollama models `nomic-embed-text` and `byte-local:latest`, a Small speech model at `.local/model-validation/models/small` and the English synthetic WAV fixture at `.local/fixture.wav`. Run in PowerShell after quitting other desktop instances.
+
+```powershell
+$env:GUPSHUP_PAIR_TEST = "1"
+$env:GUPSHUP_LOCAL_CHAT_TEST = "1"
+npm.cmd run test:packaged -- --grep "Studio settings"
+```
+
+The test opens an isolated Windows profile, uses synthetic microphone input and keeps messaging actions restricted. Verify these additional cases manually before a public release.
+
+1. Pair a phone on a trusted network, compare both codes, transfer a disposable note and disconnect. Confirm a mismatched code cannot cause an automatic transfer.
+2. Dictate ten minutes of non-sensitive test material with local-only extended recording. Check the end of the transcript and verify no retained checkpoint after successful processing.
+3. Try an excluded application with the wake microphone off. Turn on private dictation for a different app and verify that history, corrections and recovery files remain unchanged.
+4. Use a test editor on two displays with different scaling. Check caret placement, pointer fallback and focus-loss handling.
+5. Test hands-free English replies to Hindi, Hinglish and English input. Verify focus loss and Escape end the conversation. Use a simulated recipient for separate draft-approval checks and cancel before delivery.
+
+
 For optional local Byte integration tests, close other test instances and run `node scripts/byte-local-check.mjs --vision` after packaging. Set `BYTE_TEST_MODEL` to an installed local Ollama vision model if you do not use `byte-gemma:latest`. Omit `--vision` for a text-only model. The test substitutes a project screenshot and a temporary Documents directory. It checks both refusal and approval before using the sample image.
 
 Run TypeScript unit tests with `npm.cmd test`; run Python integration tests with `.venv\Scripts\python.exe -m pytest services/ai-engine/tests -q`. The Python suite opens local event-loop sockets; restrictive Windows sandboxes may require running it outside the sandbox.

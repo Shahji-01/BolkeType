@@ -1,1 +1,1 @@
-"""GupShup Likho local engine."""
+"""BolKe Type local engine."""

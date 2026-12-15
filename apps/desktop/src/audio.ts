@@ -39,16 +39,23 @@ export class Recorder {
   private silence = 0;
   private spoken = false;
   private stopping = false;
-  async start(settings: Settings, update: (level: number, duration: number) => void, autoStop: () => void) {
-    await this.cancel();
+  async start(
+    settings: Settings,
+    update: (level: number, duration: number) => void,
+    autoStop: (disconnected: boolean) => void,
+    echoCancellation = false,
+  ) {
+    void this.cancel();
+    const limit =
+      settings.studio.extended && settings.localOnly && settings.speechProvider === 'local' ? 600 : 180;
     const generation = ++this.generation;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         deviceId: settings.microphone ? { exact: settings.microphone } : undefined,
         channelCount: 1,
         noiseSuppression: settings.noiseSuppression,
-        echoCancellation: false,
-        autoGainControl: false,
+        echoCancellation,
+        autoGainControl: settings.studio.quiet,
       },
       video: false,
     });
@@ -57,10 +64,11 @@ export class Recorder {
       return false;
     }
     this.stream = stream;
+    this.stopping = false;
     stream.getAudioTracks()[0].onended = () => {
       if (generation === this.generation && !this.stopping) {
         this.stopping = true;
-        autoStop();
+        autoStop(true);
       }
     };
     try {
@@ -69,8 +77,8 @@ export class Recorder {
       await context.audioWorklet.addModule(
         new URL('recorder-worklet.js', window.location.href.split('#')[0]).href,
       );
-      if (generation !== this.generation) {
-        await context.close();
+      if (generation !== this.generation || this.stopping) {
+        if (generation === this.generation) void this.cancel();
         return false;
       }
       const node = new AudioWorkletNode(context, 'gupshup-capture');
@@ -82,25 +90,25 @@ export class Recorder {
       this.stopping = false;
       node.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (this.stopping || generation !== this.generation) return;
-        const chunk = event.data.subarray(0, 180 * context.sampleRate - this.samples);
+        const chunk = event.data.subarray(0, limit * context.sampleRate - this.samples);
         this.chunks.push(chunk);
         this.samples += chunk.length;
         let energy = 0;
         for (const value of chunk) energy += value * value;
         const rms = Math.sqrt(energy / chunk.length);
         const seconds = chunk.length / context.sampleRate;
-        if (rms > 0.015) {
+        if (rms > (settings.studio.quiet ? 0.007 : 0.015)) {
           this.silence = 0;
           this.spoken = true;
         } else this.silence += seconds;
         if (this.samples % 2048 < chunk.length)
           update(Math.min(1, rms * 8), this.samples / context.sampleRate);
         if (
-          this.samples / context.sampleRate >= 180 ||
+          this.samples / context.sampleRate >= limit ||
           (settings.silenceStop > 0 && this.spoken && this.silence >= settings.silenceStop)
         ) {
           this.stopping = true;
-          autoStop();
+          autoStop(false);
         }
       };
       const source = context.createMediaStreamSource(stream);
@@ -110,18 +118,43 @@ export class Recorder {
       node.connect(mute);
       mute.connect(context.destination);
       await context.resume();
-      return true;
+      if (this.stopping && generation === this.generation) void this.cancel();
+      return generation === this.generation;
     } catch (error) {
+      if (generation !== this.generation) return false;
       await this.cancel();
       throw error;
     }
+  }
+  piece(index: number) {
+    return {
+      audio: encodeWav(this.chunks.slice(index), this.context?.sampleRate ?? 16000),
+      next: this.chunks.length,
+    };
+  }
+  get pause() {
+    return this.spoken ? this.silence : 0;
+  }
+  preview(seconds = 10) {
+    const rate = this.context?.sampleRate ?? 16000;
+    let n = 0,
+      i = this.chunks.length;
+    while (i > 0 && n < rate * seconds) n += this.chunks[--i].length;
+    return encodeWav(this.chunks.slice(i), rate);
+  }
+  drain() {
+    const rate = this.context?.sampleRate ?? 16000;
+    const audio = encodeWav(this.chunks, rate);
+    this.chunks = [];
+    this.samples = 0;
+    return audio;
   }
   async stop() {
     this.stopping = true;
     const rate = this.context?.sampleRate ?? 16000;
     const audio = encodeWav(this.chunks, rate);
     const duration = this.samples / rate;
-    await this.cancel();
+    void this.cancel();
     return { audio, duration };
   }
   async cancel() {
@@ -131,9 +164,10 @@ export class Recorder {
     this.worklet = undefined;
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = undefined;
-    if (this.context && this.context.state !== 'closed') await this.context.close();
+    const context = this.context;
     this.context = undefined;
     this.chunks = [];
     this.samples = 0;
+    if (context && context.state !== 'closed') await context.close().catch(() => undefined);
   }
 }

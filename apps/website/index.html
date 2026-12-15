@@ -6,11 +6,13 @@
     <meta name="theme-color" content="#090a1d" />
     <meta
       name="description"
-      content="Dictate into Windows apps with GupShup Likho. Transcribe locally with Whisper, review the text and paste into your editor."
+      content="Dictate into Windows apps with BolKe Type. Dictate locally in English, Hindi or Hinglish. Meet Byte, Switch and Dot."
     />
-    <title>GupShup Likho — Private dictation for Windows</title>
-    <link rel="icon" href="mark.png" />
+    <title>BolKe Type — Private dictation for Windows</title>
+    <link rel="icon" type="image/webp" href="mark.webp" />
+    <link rel="preload" href="horizon.webp" as="image" />
     <link rel="stylesheet" href="site.css" />
+    <link rel="stylesheet" href="support.css" />
     <script src="demo.js" defer></script>
   </head>
   <body id="top">
@@ -36,34 +38,48 @@
     </svg>
     <main>
       <div class="night">
-        <header>
-          <a href="#top" class="brand"><img src="mark.png" width="34" height="34" alt="" />GupShup Likho</a>
-          <nav id="navigation">
-            <a href="#demo">Try a sample</a><a href="#workflow">How it works</a><a href="#privacy">Privacy</a
-            ><a href="#faq">FAQ</a>
-          </nav>
-          <a class="top-download" href="#download"
-            >Get the app <svg><use href="#down" /></svg
-          ></a>
-          <button
-            class="menu"
-            aria-expanded="false"
-            aria-controls="navigation"
-            aria-label="Toggle navigation"
-          >
-            <svg viewBox="0 0 24 24"><path d="M3 7h18M3 17h18" /></svg>
-          </button>
-        </header>
+        <header><!-- sitebar --></header>
         <section class="hero">
-          <div class="horizon"></div>
-          <div class="eyeline"><span></span>Private voice typing for Windows</div>
-          <h1>Speak freely.<br /><em>Write anywhere.</em></h1>
+          <div class="horizon" aria-hidden="true"><canvas></canvas></div>
+          <svg class="traces" viewBox="0 0 1440 520" preserveAspectRatio="none" aria-hidden="true">
+            <g id="trace">
+              <path
+                id="wire"
+                d="M0 95H126Q139 95 151 107L233 189Q245 201 263 201H372M0 365H89Q108 365 124 349L177 296Q190 283 206 283H295M0 19H351Q367 19 379 7L437 -51Q453 -67 472 -67H720"
+              />
+              <use class="pulse" href="#wire" />
+              <circle cx="372" cy="201" r="3" />
+              <circle cx="295" cy="283" r="3" />
+            </g>
+            <use href="#trace" transform="translate(1440 0) scale(-1 1)" />
+          </svg>
+          <div class="greeter" data-host="Byte">
+            <button class="pet" type="button" aria-label="Make Byte react">
+              <span class="bot"
+                ><img src="byte.webp" alt="" draggable="false" width="260" height="260" /><svg
+                  viewBox="0 0 32 27"
+                  aria-hidden="true"
+                >
+                  <g class="look">
+                    <g class="blink">
+                      <path d="M5 13l3-3 3 3m10 0 3-3 3 3" />
+                      <path class="mouth" d="M14 17q2 2 4 0" />
+                    </g>
+                    <path
+                      class="love"
+                      d="M8 16l-4-4Q3 7 8 10Q13 7 12 12ZM24 16l-4-4Q19 7 24 10Q29 7 28 12Z"
+                    />
+                  </g></svg></span
+              ><span class="stars" aria-hidden="true">✦</span></button
+            ><span class="hi" role="status">Hi, I’m Byte!</span>
+          </div>
+          <h1>Speak your mind.<br /><em>Leave the typing to Byte.</em></h1>
           <p>
-            Turn your voice into text in the apps you already use.<br />
-            Dictate on your PC, even when you’re offline.
+            Hold a shortcut, speak naturally, and release to type. <br />Private voice typing for Windows in
+            English, Hindi and Hinglish.
           </p>
           <div class="buttons">
-            <a class="action" download href="GupShup-Likho-Setup-0.7.0.exe"
+            <a class="action" download href="BolKe-Type-Setup-0.14.0.exe"
               ><svg><use href="#win" /></svg> Download for Windows</a
             >
             <a class="secondary" href="#demo" id="play"
@@ -73,16 +89,18 @@
                   stroke="none"
                   d="M6 4a1 1 0 0 1 1.6-.9l13 8a1 1 0 0 1 0 1.8l-13 8A1 1 0 0 1 6 20Z"
                 /></svg
-              >See it in action</a
+              >Try dictation</a
             >
           </div>
-          <small>Windows x64 &nbsp; · &nbsp; Unsigned preview &nbsp; · &nbsp; No account required</small>
+          <a class="film-button" href="next-monday.mp4" aria-haspopup="dialog"
+            >▶ &nbsp; Watch the film <span>1:12</span></a
+          ><small>Windows x64 &nbsp; · &nbsp; Unsigned preview &nbsp; · &nbsp; No account required</small>
         </section>
         <section id="demo" aria-label="Interactive dictation sample">
           <div class="glass">
             <div class="sample">
               <div class="sample-head">
-                <span><img src="mark.png" width="23" height="23" alt="" /> Dictation sample</span
+                <span><img src="mark.webp" width="23" height="23" alt="" /> Dictation sample</span
                 ><button id="replay">
                   <svg><use href="#replay" /></svg>Replay
                 </button>
@@ -111,9 +129,235 @@
               </div>
             </div>
           </div>
-          <p class="caption">Interactive example · No microphone access</p>
+
+          <div class="caption">
+            <span>Sample text · No mic required</span
+            ><button id="try-voice" type="button" aria-haspopup="dialog">
+              <svg><use href="#mic" /></svg>Try your own voice
+            </button>
+          </div>
         </section>
       </div>
+      <section id="byte" class="wrap crew" aria-labelledby="crew-title">
+        <div class="tag">Desktop companions</div>
+        <h2 id="crew-title">Meet the <em>BolKe crew.</em></h2>
+        <p>Tap any buddy to give them the first word.</p>
+        <div class="lineup" role="group" aria-label="Choose a companion for the demo">
+          <button
+            type="button"
+            data-buddy="Byte"
+            aria-label="Choose Byte"
+            aria-pressed="true"
+            aria-controls="buddy-demo"
+          >
+            <span class="quip" lang="hi-Latn">Chai kaun banayega?</span>
+            <span class="portrait">
+              <img src="byte.webp" width="220" height="220" alt="" draggable="false" loading="lazy" />
+              <svg viewBox="0 0 32 27" preserveAspectRatio="none" aria-hidden="true">
+                <g class="blink"><path d="M5 13l3-3 3 3m10 0 3-3 3 3M14 17q2 2 4 0" /></g>
+              </svg>
+            </span>
+            <span class="plate"><span>01</span> Byte</span>
+          </button>
+          <button
+            type="button"
+            data-buddy="Switch"
+            aria-label="Choose Switch"
+            aria-pressed="false"
+            aria-controls="buddy-demo"
+          >
+            <span class="quip" lang="hi-Latn">Mera shift khatam!</span>
+            <span class="portrait">
+              <img src="switch.webp" width="220" height="220" alt="" draggable="false" loading="lazy" />
+              <svg viewBox="0 0 32 27" preserveAspectRatio="none" aria-hidden="true">
+                <g class="blink"><path d="M9 10v6M23 10v6" /></g>
+              </svg>
+            </span>
+            <span class="plate"><span>02</span> Switch</span>
+          </button>
+          <button
+            type="button"
+            data-buddy="Dot"
+            aria-label="Choose Dot"
+            aria-pressed="false"
+            aria-controls="buddy-demo"
+          >
+            <span class="quip" lang="hi-Latn">Main bas sunta hoon.</span>
+            <span class="portrait">
+              <img src="dot.webp" width="220" height="220" alt="" draggable="false" loading="lazy" />
+              <svg viewBox="0 0 32 27" preserveAspectRatio="none" aria-hidden="true">
+                <g class="blink"><path d="M9 10v6M19 14l3-3 3 3" /></g>
+              </svg>
+            </span>
+            <span class="plate"><span>03</span> Dot</span>
+          </button>
+        </div>
+        <div class="crew-note">
+          <span role="status" lang="hi-Latn">Byte · Chai kaun banayega?</span
+          ><a href="#buddy-demo"
+            >Try Byte <svg><use href="#arrow" /></svg></a
+          ><button type="button" id="auto-chat">Pause banter</button>
+        </div>
+      </section>
+      <section id="buddy-demo" class="wrap">
+        <div class="story">
+          <div class="tag">Try it out</div>
+          <h2>What’s on <em>your mind?</em></h2>
+          <p>
+            Try a message, a routine or a coding question. All three companions share the same skills and
+            reply in English.
+          </p>
+          <div class="choices" role="group" aria-label="Companion examples">
+            <button aria-pressed="true" data-scene="0">
+              <span>01</span> Polish a message <svg><use href="#arrow" /></svg>
+            </button>
+            <button aria-pressed="false" data-scene="1">
+              <span>02</span> Run a routine <svg><use href="#arrow" /></svg>
+            </button>
+            <button aria-pressed="false" data-scene="2">
+              <span>03</span> Save a thought <svg><use href="#arrow" /></svg>
+            </button>
+            <button aria-pressed="false" data-scene="3">
+              <span>04</span> Explain selected code <svg><use href="#arrow" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="scene" data-current="0">
+          <div class="model-gallery" role="group" aria-label="Preview a companion">
+            <button data-model="Byte" aria-pressed="true">Byte</button>
+            <button data-model="Switch" aria-pressed="false">Switch</button>
+            <button data-model="Dot" aria-pressed="false">Dot</button>
+          </div>
+          <div id="question">“Kal 5 PM tak report bhej dena.”</div>
+          <button class="pet" type="button" aria-label="Make Byte react">
+            <span class="bot"
+              ><img src="byte.webp" alt="" draggable="false" width="260" height="260" /><svg
+                viewBox="0 0 32 27"
+                aria-hidden="true"
+              >
+                <g class="look">
+                  <g class="blink">
+                    <path d="M5 13l3-3 3 3m10 0 3-3 3 3" />
+                    <path class="mouth" d="M14 17q2 2 4 0" />
+                  </g>
+                  <path class="love" d="M8 16l-4-4Q3 7 8 10Q13 7 12 12ZM24 16l-4-4Q19 7 24 10Q29 7 28 12Z" />
+                </g></svg></span
+            ><span class="stars" aria-hidden="true">✦</span>
+          </button>
+          <div id="reply" aria-live="polite">Please send the report by 5 PM tomorrow.</div>
+          <small>Tap Byte for a little surprise</small>
+        </div>
+      </section>
+      <section id="features" class="wrap">
+        <div class="studio-heading">
+          <div class="tag">Features</div>
+          <h2>From a quick thought<br />to <em>finished work.</em></h2>
+          <div class="greeter" data-host="Switch">
+            <button class="pet" type="button" aria-label="Make Switch react">
+              <span class="bot"
+                ><img loading="lazy" src="switch.webp" alt="" draggable="false" width="260" height="260" />
+                <svg viewBox="0 0 32 27" preserveAspectRatio="none" aria-hidden="true">
+                  <g class="look">
+                    <g class="blink"><path d="M9 10v6M23 10v6" /></g>
+                    <path
+                      class="love"
+                      d="M8 16l-4-4Q3 7 8 10Q13 7 12 12ZM24 16l-4-4Q19 7 24 10Q29 7 28 12Z"
+                    />
+                  </g></svg></span
+              ><span class="stars" aria-hidden="true">✦</span></button
+            ><span class="hi" role="status" lang="hi-Latn">Code karein?</span>
+          </div>
+        </div>
+        <div id="studio-tour">
+          <div class="tour-nav" role="group" aria-label="Explore Studio features" hidden>
+            <button>Dictate</button><button>Rewrite</button><button>Meetings</button><button>Code</button
+            ><button>History</button><button>Pocket</button>
+            <button class="tour-play" aria-label="Pause tour">Ⅱ</button>
+          </div>
+          <div class="tiles">
+            <article>
+              <div class="art paper">
+                <div class="sheet">
+                  <span>Pay <mark>₹2,50,000</mark> on <s>Friday</s></span
+                  ><strong>Next Monday</strong><small>Check amount &amp; date</small>
+                </div>
+              </div>
+              <h3>Catch the details</h3>
+              <p>
+                See live text while you speak. Fast mode processes phrases during pauses. Dictate Hindi
+                punctuation, keep preferred spellings and format rupee amounts in Indian notation.
+              </p>
+            </article>
+            <article>
+              <div class="art rewrite">
+                <div class="sheet">
+                  <span>“Can u take a look?”</span><strong>Could you review this?</strong
+                  ><small>Magic Rewrite &nbsp; · &nbsp; Professional</small>
+                </div>
+              </div>
+              <h3>Write for the room</h3>
+              <p>
+                Give Writing Twin a sample and adjust the tone, sentence length and emoji use. Save a style
+                for each app and review drafts before inserting.
+              </p>
+            </article>
+            <article>
+              <div class="art sound">
+                <div class="sheet">
+                  <small>Meeting notebook &nbsp; · &nbsp; 08:24</small>
+                  <div class="soundbars"></div>
+                  <strong>Follow up with Priya</strong>
+                </div>
+              </div>
+              <h3>Leave with a plan</h3>
+              <p>
+                With everyone’s consent, transcribe two audio inputs, label speakers, translate speech to
+                English and pull out action items. Export a calendar event or draft a follow-up.
+              </p>
+            </article>
+            <article>
+              <div class="art code">
+                <div class="sheet">
+                  <small>account.ts</small
+                  ><code>const <b>getAccountId</b> = () =&gt; {<br />&nbsp; return user.id<br />}</code>
+                </div>
+              </div>
+              <h3>Speak in code</h3>
+              <p>
+                Turn ideas into developer prompts, bug reports, documentation or pull request drafts. Import
+                selected project symbols and run approved VS Code tasks.
+              </p>
+              <a download href="Byte-Developer-0.14.0.vsix">Download VS Code extension ↗</a>
+            </article>
+            <article>
+              <div class="art history">
+                <div class="sheet">
+                  <small>Version history</small><span>Original transcript</span
+                  ><strong>Edited version &nbsp; ✓</strong>
+                </div>
+              </div>
+              <h3>Pick up where you left off</h3>
+              <p>
+                Find related notes with local semantic search. Use private dictation to skip history and
+                recovery. Optional encrypted checkpoints help recover interrupted local recordings.
+              </p>
+            </article>
+            <article>
+              <div class="art phone">
+                <div class="sheet">
+                  <svg><use href="#mic" /></svg><strong>0:24</strong><small>Encrypt voice</small>
+                </div>
+              </div>
+              <h3>Bring a voice note home</h3>
+              <p>
+                Pair by QR code on a trusted network or move an encrypted file manually. Send a 45-second
+                voice note to Studio for local transcription.
+              </p>
+              <a href="pocket.html">Open Byte Pocket ↗</a>
+            </article>
+          </div>
+        </div>
+      </section>
       <section id="workflow" class="wrap">
         <div class="tag">How it works</div>
         <h2>From thought to <em>text.</em></h2>
@@ -122,7 +366,7 @@
             <span>01</span>
             <h3>Start with a shortcut</h3>
             <p>
-              Place your cursor in a text field. Hold <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> to
+              Place your cursor in a text field. Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> to
               start recording.
             </p>
           </article>
@@ -130,15 +374,16 @@
             <span>02</span>
             <h3>Speak at your pace</h3>
             <p>
-              Release the keys to transcribe. For hands-free recording, choose “Press to start and stop” in shortcut settings.
+              Release the keys to transcribe. For hands-free recording, choose “Press to start and stop” in
+              shortcut settings.
             </p>
           </article>
           <article>
             <span>03</span>
-            <h3>Review and insert</h3>
+            <h3>Keep writing</h3>
             <p>
-              Check the preview and copy your text. Prefer to stay in your editor? Turn on automatic insertion
-              in Settings.
+              Stay in your editor. Text goes straight to the focused field by default. Choose Preview or Copy
+              on Home if you prefer.
             </p>
           </article>
         </div>
@@ -146,10 +391,176 @@
           <img
             loading="lazy"
             src="desktop.png"
-            alt="GupShup Likho desktop recorder with writing mode, language and microphone controls"
+            alt="BolKe Type desktop recorder with writing mode, language and microphone controls"
           />
         </div>
         <p class="illustration-note">Desktop preview with sample dictations</p>
+      </section>
+      <section class="wrap decisions" id="why" aria-labelledby="why-title">
+        <div class="tag">The difference</div>
+        <h2 id="why-title">Why <em>BolKe Type?</em></h2>
+        <p class="engine-intro">
+          Speak in English, Hindi or Hinglish directly into your Windows apps. Keep your audio on your PC and
+          let BolKe Type handle the edits you keep repeating.
+        </p>
+        <div class="outcomes">
+          <div class="case-nav" role="group" aria-label="Try a writing example">
+            <button aria-pressed="true">Payment note</button><button aria-pressed="false">Code review</button
+            ><button aria-pressed="false">Message</button>
+          </div>
+          <div class="before-after">
+            <div>
+              <small>What you said</small>
+              <blockquote>Pay 2.5 lakh rupees on Friday, sorry next Monday.</blockquote>
+            </div>
+            <div>
+              <small id="case-mode">Smart mode</small
+              ><strong aria-live="polite">Pay ₹2,50,000 next Monday.</strong>
+            </div>
+          </div>
+          <p id="case-tip">Correct the date out loud. Check the amount before sharing.</p>
+          <button id="case-replay">↻ &nbsp; Replay edit</button>
+        </div>
+
+        <div class="edit-cost">
+          <div>
+            <div class="tag">Your five-day week</div>
+            <h3>Small edits <em>add up.</em></h3>
+            <p>
+              How often do you fix a date, a name or a filler word? Move the sliders to estimate your editing
+              time.
+            </p>
+            <label for="edit-count">Edits per day <span>12</span></label>
+            <input type="range" id="edit-count" min="0" max="60" value="12" />
+            <label for="edit-speed">Seconds per edit <span>15</span></label>
+            <input type="range" id="edit-speed" min="1" max="60" value="15" />
+          </div>
+          <div class="week">
+            <output for="edit-count edit-speed" id="weekly-total">15 min</output>
+            <div id="week-formula">12 edits × 15 seconds × 5 days</div>
+            <div class="week-tracks" aria-hidden="true"></div>
+            <p>Estimated time spent editing. Actual savings depend on what you dictate and review.</p>
+          </div>
+        </div>
+      </section>
+      <div class="guide-links"><a href="compare.html">Compare voice typing and estimate time saved →</a></div>
+      <section id="model-picker" class="wrap decisions" aria-labelledby="engine-title">
+        <div class="tag">Models &amp; providers</div>
+        <h2 id="engine-title">Choose your <em>engine.</em></h2>
+        <p class="engine-intro">Local Whisper models or cloud providers — whichever fits your work.</p>
+        <div class="engine-options" role="group" aria-label="Compare processing options">
+          <button aria-pressed="true" aria-controls="models">Local Whisper</button>
+          <button aria-pressed="false" aria-controls="cloud-speech">Cloud speech</button>
+          <button aria-pressed="false" aria-controls="rewrite-models">AI rewriting</button>
+        </div>
+        <div class="engine-route" aria-hidden="true">
+          <span>Your voice</span><i></i><strong>Whisper on your PC</strong><i></i><span>Transcript</span>
+        </div>
+        <div class="model-guide" id="models">
+          <div>
+            <div class="tag">On device · Default</div>
+            <h3>What matters on your PC?</h3>
+            <div class="priorities" role="group" aria-label="Choose a dictation priority">
+              <button aria-pressed="false">Smallest download</button>
+              <button aria-pressed="false">Light laptop</button>
+              <button aria-pressed="true">Everyday writing</button>
+              <button aria-pressed="false">More detail</button>
+            </div>
+            <div class="pick-result" aria-live="polite">
+              <strong>Whisper Small</strong>
+              <p>
+                The default for everyday messages and notes. Download it once and keep dictating offline, even
+                when your connection drops.
+              </p>
+            </div>
+            <p class="pick-note">
+              All four Whisper models run locally. No paid AI plan is required for dictation.
+            </p>
+            <a href="download.html">Get the Windows app →</a>
+          </div>
+          <div>
+            <details open>
+              <summary>Which Whisper model fits my PC?</summary>
+              <p>
+                In Settings, choose a local model and download it. Start with <b>Small</b>, the default. Try
+                <b>Tiny</b> or <b>Base</b> on a lower-powered PC. With more memory, compare
+                <b>Medium</b> using your own voice and vocabulary. Speed and accuracy depend on your device,
+                language and surroundings.
+              </p>
+            </details>
+            <details>
+              <summary>What if I switch languages?</summary>
+              <p>
+                Use Auto per phrase for a mix of Hindi and English across phrases. Choose a fixed language
+                when you stick to one. Check names and numbers in Preview before pasting.
+              </p>
+            </details>
+            <details>
+              <summary>Where does Ollama fit in?</summary>
+              <p>
+                Whisper turns speech into text. For local AI replies and rewrites, install Ollama and a
+                compatible model separately. Cloud speech and rewriting are optional and send data to your
+                chosen provider when enabled.
+              </p>
+            </details>
+          </div>
+        </div>
+        <div class="model-guide" id="cloud-speech">
+          <div>
+            <div class="tag">Online · Optional</div>
+            <h3>Use a speech service you already have.</h3>
+            <p>
+              On a laptop with little room for a model? Choose <b>OpenAI</b>, <b>Groq</b> or
+              <b>Deepgram</b> to transcribe recordings online.
+            </p>
+            <a href="#privacy">Compare privacy settings →</a>
+          </div>
+          <div>
+            <details open>
+              <summary>How do I connect a provider?</summary>
+              <p>
+                In Providers, add your own API key and choose a supported speech model. Allow cloud access
+                only if you’re comfortable sending recordings to that provider.
+              </p>
+            </details>
+            <details>
+              <summary>What leaves my PC?</summary>
+              <p>
+                Cloud speech sends audio over the internet. Your provider’s data handling and pricing apply.
+                For private notes or offline use, return to local Whisper and turn on Local-only mode.
+              </p>
+            </details>
+          </div>
+        </div>
+        <div class="model-guide" id="rewrite-models">
+          <div>
+            <div class="tag">After transcription · Optional</div>
+            <h3>One thought, two tones.</h3>
+            <p>
+              Dictate “Can you check this?” and ask for a more formal version like “Could you review this when
+              you have a moment?” Review the draft before inserting it.
+            </p>
+            <a href="#buddy-demo">Try a writing example →</a>
+          </div>
+          <div>
+            <details open>
+              <summary>Can I rewrite locally?</summary>
+              <p>
+                Install Ollama and a compatible local model, then select it for rewriting. Whisper handles
+                speech and Ollama works on the resulting text. Basic dictation works without either a rewrite
+                model or an API key.
+              </p>
+            </details>
+            <details>
+              <summary>Which cloud services can rewrite text?</summary>
+              <p>
+                Choose OpenAI, Anthropic, Gemini, xAI or DeepSeek. Cloud rewriting sends your text and
+                instructions to that service, even if Whisper transcribed your audio locally. Provider charges
+                may apply.
+              </p>
+            </details>
+          </div>
+        </div>
       </section>
       <section id="privacy" class="wrap">
         <div class="privacy-art" aria-hidden="true">
@@ -161,9 +572,16 @@
           <div class="tag">Local by default</div>
           <h2>Keep your voice <em>yours.</em></h2>
           <p>
-            Download Whisper Small once, then transcribe on your PC. No recordings are saved to disk. You can
-            disable transcript history or choose how long to keep it.
+            Download Whisper Small once, then transcribe on your PC. Audio stays in memory unless you enable
+            encrypted recovery. You can disable transcript history or choose how long to keep it.
           </p>
+          <details>
+            <summary>Can Byte send a message on its own?</summary>
+            <p>
+              No. You review and confirm before a draft is handed to another app or a message is sent. Reading
+              selected text or describing a screen also requires approval.
+            </p>
+          </details>
           <details>
             <summary>What happens if I enable a cloud provider?</summary>
             <p>
@@ -173,10 +591,29 @@
           </details>
         </div>
       </section>
+      <section id="support" class="wrap" aria-label="Support and feedback">
+        <h2>Good software needs <em>good people.</em></h2>
+        <div id="support-root"></div>
+      </section>
       <section id="faq" class="wrap">
         <div>
           <div class="tag">FAQ</div>
           <h2>Good to <em>know.</em></h2>
+          <div class="greeter" data-host="Dot">
+            <button class="pet" type="button" aria-label="Make Dot react">
+              <span class="bot"
+                ><img loading="lazy" src="dot.webp" alt="" draggable="false" width="260" height="260" />
+                <svg viewBox="0 0 32 27" preserveAspectRatio="none" aria-hidden="true">
+                  <g class="look">
+                    <g class="blink"><path d="M9 10v6M19 14l3-3 3 3" /></g>
+                    <path
+                      class="love"
+                      d="M8 16l-4-4Q3 7 8 10Q13 7 12 12ZM24 16l-4-4Q19 7 24 10Q29 7 28 12Z"
+                    />
+                  </g></svg></span
+              ><span class="stars" aria-hidden="true">✦</span></button
+            ><span class="hi" role="status" lang="hi-Latn">Koi sawaal, boss?</span>
+          </div>
         </div>
         <div>
           <details>
@@ -190,15 +627,42 @@
           <details>
             <summary>Can I use English and Hindi?</summary>
             <p>
-              Choose English, Hindi or automatic language detection. For mixed Hindi and English, try
-              Auto-detect and review names and technical terms before inserting.
+              Choose Hinglish for Hindi with English terms, or Auto per phrase if you switch languages between
+              pauses. Local choices also include Bengali, Marathi, Gujarati, Tamil and Telugu. Review names
+              and numbers.
+            </p>
+          </details>
+          <details>
+            <summary>What if my text doesn’t appear?</summary>
+            <p>
+              Click the destination field and press Ctrl + Alt + Shift + V to paste the last result. On Home,
+              check that After transcription is set to Insert automatically. If there’s no transcript, try
+              Settings → General → Test input level.
             </p>
           </details>
           <details>
             <summary>Which apps can I dictate into?</summary>
             <p>
-              Automatic insertion has been tested in Chrome text fields and VS Code. Keep the destination
-              focused. Use Copy for terminals, multiline results and apps that block insertion.
+              Try standard paste in editable Windows fields or choose direct Unicode typing per app in Studio.
+              Keep the destination focused. Use Copy for terminals, multiline results and apps that block
+              insertion.
+            </p>
+          </details>
+          <details>
+            <summary>What can I personalize?</summary>
+            <p>
+              Choose your microphone, keyboard shortcuts, recording sounds and accent color. In Studio, turn
+              on quiet speech, save voice snippets or set app-specific writing styles. Give Byte headphones,
+              glasses or a new color. Let Byte show live phrases and move away from your typing caret in
+              supported editors.
+            </p>
+          </details>
+          <details>
+            <summary>How do I set up Byte?</summary>
+            <p>
+              Pick a companion in Settings → General. Open Settings → Byte to choose voice and shortcuts.
+              Install Ollama and a local model for conversation and rewrites. Screen and image questions
+              require a vision model. Windows speech is available, with optional local Kokoro voices.
             </p>
           </details>
           <details>
@@ -219,21 +683,76 @@
       </section>
       <section class="wrap" id="download">
         <div class="end">
-          <img width="58" height="58" src="mark.png" alt="" />
+          <img width="58" height="58" src="mark.webp" alt="" />
           <h2>Give your keyboard <em>a break.</em></h2>
-          <a class="action" download href="GupShup-Likho-Setup-0.7.0.exe"
+          <a class="action" download href="BolKe-Type-Setup-0.14.0.exe"
             ><svg><use href="#win" /></svg>Download for Windows</a
           >
           <small
-            >Unsigned preview 0.7.0 · Windows x64 ·
-            <a href="GupShup-Likho-Setup-0.7.0.exe.sha256" download>SHA-256 checksum</a></small
+            >Unsigned preview 0.14.0 · Windows x64 ·
+            <a href="BolKe-Type-Setup-0.14.0.exe.sha256" download>SHA-256 checksum</a> ·
+            <a href="download.html">Install guide</a></small
           >
         </div>
       </section>
     </main>
-    <footer class="wrap">
-      <a href="#top" class="brand"><img src="mark.png" width="30" height="30" alt="" />GupShup Likho</a
-      ><a href="#privacy">Privacy</a><a href="#faq">FAQ</a><a href="#top">Back to top ↑</a>
-    </footer>
+
+    <dialog id="film" aria-labelledby="film-title">
+      <div class="modal-head">
+        <h2 id="film-title">Next Monday</h2>
+        <button type="button" aria-label="Close film">×</button>
+      </div>
+      <video playsinline controls preload="none" aria-label="BolKe Type product film"></video>
+      <div class="film-links">
+        <span>Recorded demo · Synthetic speech</span><a href="next-monday.mp4" download>Download MP4</a>
+      </div>
+    </dialog>
+    <dialog id="playground" aria-labelledby="voice-title">
+      <div class="modal-head">
+        <h2 id="voice-title">Try dictation</h2>
+        <button aria-label="Close playground">×</button>
+      </div>
+      <p id="mic-note">
+        This demo uses your browser’s speech service, which may send audio to its provider. Use a sample
+        phrase or type below. For local dictation, use the Windows app.
+      </p>
+      <div class="mic-tools">
+        <select aria-label="Speech language">
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">हिन्दी</option>
+          <option value="en-US">English (US)</option></select
+        ><button id="record-demo" aria-describedby="mic-note">
+          <svg><use href="#mic" /></svg><span>Start speaking</span>
+        </button>
+      </div>
+      <p role="status" id="mic-state"></p>
+      <label for="spoken">Your words</label>
+      <textarea
+        id="spoken"
+        rows="3"
+        maxlength="1000"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Hey Priya, um, can you send the notes?"
+      ></textarea>
+      <label for="cleaned">Clean mode</label>
+      <output id="cleaned" aria-live="off"></output>
+      <div class="mic-tools">
+        <button id="erase">Clear</button><button id="copy-demo" disabled>Copy text</button>
+      </div>
+      <a href="privacy.html">How we handle your data</a>
+    </dialog>
+    <dialog id="install-guide" aria-labelledby="install-title">
+      <form method="dialog"><button aria-label="Close installation guide">×</button></form>
+      <img src="mark.webp" alt="" width="42" height="42" />
+      <h2 id="install-title">Download requested</h2>
+      <p>
+        Check your browser’s downloads. Once the file is ready, verify the checksum, run the installer and
+        choose your microphone.
+      </p>
+      <a href="download.html">Verify or retry download</a>
+      <a href="getting-started.html">First dictation guide →</a>
+    </dialog>
+    <!-- sitefoot -->
   </body>
 </html>

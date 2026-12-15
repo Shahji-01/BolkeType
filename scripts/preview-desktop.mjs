@@ -1,10 +1,20 @@
 // Render the production desktop UI with illustrative data only. No user profile or microphone.
 import { chromium } from '@playwright/test';
-import { defaults } from '../packages/shared/contracts.ts';
+import { build } from 'esbuild';
+const bundle = await build({
+  entryPoints: ['packages/shared/contracts.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+});
+const { defaults } = await import(
+  'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64')
+);
 import path from 'node:path';
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
-  const page = await browser.newPage({ viewport: { width: 1180, height: 810 }, deviceScaleFactor: 1.5 });
+  const page = await browser.newPage({ viewport: { width: 1180, height: 890 }, deviceScaleFactor: 1 });
   await page.addInitScript(
     (settings) => {
       const samples = [
@@ -28,7 +38,12 @@ try {
       const snapshot = { state: 'IDLE', text: '', error: '', warning: '', original: '' };
       window.gupshup = {
         subscribe: () => () => {},
-        request: async (action) => (action === 'health' ? health : { settings, history, health, snapshot }),
+        request: async (action) =>
+          action === 'health'
+            ? health
+            : action === 'byte.get'
+              ? { visible: false, size: 128 }
+              : { settings, history, health, snapshot, vocabulary: [], usage: [], shortcutError: '' },
       };
     },
     { ...defaults, onboarded: true, theme: 'dark', mode: 'clean' },

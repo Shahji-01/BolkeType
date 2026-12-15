@@ -2,6 +2,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './ui';
 import './styles.css';
+import './finish.css';
+import './workspace.css';
 import { Byte } from './Byte';
 import { Caption } from './Caption';
 const caption = window.location.hash === '#caption';

@@ -15,7 +15,7 @@ test('Byte captions follow the companion, preserve focus, and dismiss', async ()
     await expect.poll(() => !!find(''), { timeout: 40000 }).toBe(true);
     const page = find('')!;
     await page.locator('.onboarding,.app-shell').first().waitFor({ timeout: 45000 });
-    await page.evaluate(async () => {
+    const neural = await page.evaluate(async () => {
       const api = window.gupshup;
       const s = (await api.request<InitData>('init')).settings;
       const voice = (await api.request<string[]>('assistant.voices')).find((v) => v.includes('Heart'));
@@ -33,6 +33,7 @@ test('Byte captions follow the companion, preserve focus, and dismiss', async ()
         pushShortcut: '',
       });
       await api.request('byte.set', { visible: true, size: 128 });
+      return !!voice && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     });
     await expect.poll(() => !!find('#byte')).toBe(true);
     const byte = find('#byte')!;
@@ -44,7 +45,15 @@ test('Byte captions follow the companion, preserve focus, and dismiss', async ()
     );
     const ask = () =>
       page.evaluate(() => window.gupshup.request('assistant.ask', { mode: 'chat', text: 'Hello Byte' }));
-    await ask();
+    const speak = async () => {
+      const start = Date.now();
+      await ask();
+      if (neural) {
+        await expect(byte.locator('.byte-control')).toHaveAttribute('data-sync', 'true', { timeout: 35000 });
+        console.log('Kokoro playback start (ms)', Date.now() - start);
+      }
+    };
+    await speak();
     await expect.poll(() => !!find('#caption')).toBe(true);
     const bubble = find('#caption')!;
     await expect(bubble.locator('.byte-caption')).toHaveAttribute('data-left', 'true');
@@ -69,7 +78,7 @@ test('Byte captions follow the companion, preserve focus, and dismiss', async ()
     ).toBe(false);
     await bubble.screenshot({ path: 'test-results/byte-caption.png', omitBackground: true });
     await expect.poll(() => bubble.isClosed(), { timeout: 12000 }).toBe(true);
-    await ask();
+    await speak();
     await expect.poll(() => !!find('#caption')).toBe(true);
     await page.evaluate(() => window.gupshup.request('assistant.stop'));
     await expect.poll(() => !!find('#caption')).toBe(false);

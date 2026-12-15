@@ -1,4 +1,62 @@
-# GupShup Likho 0.7.0
+# BolKe Type 0.14.0
+
+## Changes in 0.14.0
+
+- Byte now puts the conversation first, keeps the composer below the thread, and groups Chat, Actions, hands-free controls and preferences in one toolbar.
+- Home has a separate output selector. Keep As spoken for the usual delivery behavior. Roman Hinglish, Hindi, English and Tech Hinglish use a local Ollama model and open for review.
+- Open Refine with Byte below a transcript to type or speak a change. Review the two versions, accept or discard, and undo up to ten draft changes. Earlier insertions stay untouched.
+- Settings → Tuning compares installed models, measures recognition and insertion times, and offers a five-sentence voice check. Battery saver pauses model preloading and optional live previews on battery power.
+- With automatic correction learning off, copying or inserting the same correction in three distinct dictations prompts a local Vocabulary suggestion. Pending counts are kept in memory and cleared on lock or entry into a private session.
+- The standard installer includes NVIDIA acceleration and falls back to CPU. Choose the smaller CPU installer on PCs without a compatible NVIDIA GPU. Both editions use the same settings and model folder. Install one edition at a time.
+- A held dictation or Byte button stays active while focus moves within the window. Releasing the pointer, losing capture or leaving the window ends the hold. Late releases cannot finish a newer recording.
+- New profiles unload idle speech models after ten minutes. The first dictation after unloading may take longer. You can change this in Studio.
+- The compact sidebar keeps setup and privacy controls within reach. A live input meter and elapsed time show when the microphone is listening.
+- New profiles start with Fast mode and model warmup enabled. Existing preferences are preserved. Dictation now dispatches text before saving history and usage.
+- Quick setup shows microphone levels on request, recommends a model for your hardware and lets you retry interrupted downloads.
+- Use the arrow keys and Enter in the command palette. Press Escape to close it and return focus.
+- Ask Byte “Mera shortcut kya hai?” or “Where is my text?” for local guidance based on your settings. Private chats skip saved memories. Use Remember spelling after a correction to save a preferred spelling.
+- If your microphone disconnects, review any partial dictation before inserting it. Byte discards interrupted commands. The local engine can retry a failed connection without repeating insertion.
+- Switch and Dot join Byte with animated displays, a voice meter and persistent desktop selection.
+- Live typing is optional for supported Windows edit controls. Already inserted text remains on cancellation.
+- Smart mode understands more Hindi and Hinglish corrections. Optional learning recognizes capitalization and joined words.
+- Hands-free chat renews its two-minute idle timeout after replies. Enabled voice interruption can pause playback.
+- Idle unloading and primary window recovery are available. Encrypted recording recovery still requires opt-in.
+- Local builds are unsigned. Automatic installation requires release publisher metadata. The release workflow checks signatures on the installer, desktop and engine.
+
+## Changes in 0.13.0
+
+- Quick setup checks the default microphone and recommends local speech, shortcuts and an installed English voice. Model downloads require a click.
+- Fast mode uses shorter recognition windows, reuses language detection work and supports rolling previews. Studio shows decode and input dispatch times separately.
+- Use app presets for direct typing, local hints for names, Hindi punctuation commands in Smart mode and common technical spellings in Developer mode.
+- Existing users retain their settings. Switch to Fast on Home and enable live text in Studio to try the changes.
+
+## Changes in 0.12.0
+
+- Choose **Accuracy** on Home to switch to **Fast**. Local recognition then preloads model weights and transcribes during pauses. Switch back for the configured beam size. The two options can also be set separately in Studio.
+- Use **Studio → Personalize → Direct typing** for editors where standard clipboard paste is unreliable. Windows now rechecks the native child window when available and rejects recognized password controls.
+- **Writing Twin** derives editable style settings from a sample, then uses local Ollama for drafts. Review the draft before insertion.
+- Local language choices include **Auto per phrase**, Hinglish and ten additional languages. Optional currency rules recognize common rupee expressions.
+- Byte can show provisional text and move away from a native typing caret. Right-click Byte for quick commands and Studio.
+
+## Changes in 0.11.1
+
+The Windows sidebar and landing page share optional support amounts, a custom amount and a contact form for questions, feedback, custom requests and bug reports. Payments stay disabled without a configured destination. No account or payment is required to use the app.
+
+## Changes in 0.11.0
+
+See the [Studio guide](STUDIO.md) for hands-free local conversation, app exclusions, private dictation, title rules, extended recording, semantic note search, developer prompts and direct Pocket transfers. The VS Code extension can include selected diagnostics in a local prompt. It waits for the chosen local port before offering to open it.
+
+## Changes in 0.10.1
+
+Fresh profiles default to automatic insertion. Change the preference in setup, Home or Settings. Older profiles retain the saved choice. The app now points to the configured paste shortcut when focus changes and suggests a next step for common microphone, model and provider errors. The website includes interactive Byte examples and links to Pocket and the VS Code helper.
+
+## Changes in 0.10.0
+
+Local speech previews now accumulate earlier words using a sliding window. Personalize includes optional mixed-language recognition, contextual name hints, confidence review, encrypted interrupted-recording recovery, pointer-relative placement and accent colors. History can load prior saved edits. New actions include selected text edits, categorized voice notes, meeting follow-ups, a second meeting input and English speech translation. Byte Pocket supports encrypted voice files. The VS Code helper exports selected symbols and runs user-approved workspace tasks.
+
+The [Studio guide](STUDIO.md) covers dictation previews, local editing, encrypted notes, meetings and the separate VS Code helper. Optional controls are disabled or unassigned initially.
+
+See the [Byte guide](BYTE.md) for voice interruption, chained actions, audio-driven expressions, multilingual speech input and temporary local context.
 
 Windows x64 preview built on 14 December 2026. The per-user NSIS installer is unsigned. The packaged app includes Electron, Python, faster-whisper and NVIDIA cuBLAS. Model files are a separate download.
 
@@ -53,11 +111,11 @@ Byte uses a transparent shell with animated pixels. The waveform follows the mic
 
 ## Getting started
 
-1. From the project root, run `Get-FileHash .\release\0.7.0\GupShup-Likho-Setup-0.7.0.exe` in PowerShell. Compare the SHA-256 digest with the adjacent `.sha256` file to check file integrity. The digest does not authenticate the publisher.
-2. Run `release\0.7.0\GupShup-Likho-Setup-0.7.0.exe`. To try the app without installing it, keep the unpacked directory together and open `release\0.7.0\win-unpacked\GupShup Likho.exe`.
+1. From the project root, run `Get-FileHash .\release\0.14.0\BolKe-Type-Setup-0.14.0.exe` in PowerShell. Compare the SHA-256 digest with the adjacent `.sha256` file to check file integrity. The digest does not authenticate the publisher.
+2. Run `release\0.14.0\BolKe-Type-Setup-0.14.0.exe`. To try the app without installing it, keep the unpacked directory together and open `release\0.14.0\win-unpacked\BolKe Type.exe`.
 3. Select and test a microphone. Choose **Download model** for Whisper Small with an internet connection. After download, local dictation works offline. No API key is required.
 4. Focus a text field. Hold **Ctrl+Shift+Space**, speak after the start cue, then release the keys. **Escape** cancels a recording. The app transcribes after recording stops.
-5. Review the result. Focus the destination and press **Ctrl+Alt+Shift+V** to insert it, or use Copy. Enable it under **Settings → Shortcuts & insertion → After transcription** for automatic insertion. **Ctrl+Shift+L** opens the app. Quit from the tray to stop the service.
+5. Keep your editor focused for automatic insertion. If the text is still in preview, focus the destination and press **Ctrl+Alt+Shift+V** or use Copy. Check **Home → After transcription** to change the default. **Ctrl+Shift+L** opens the app. Quit from the tray to stop the service.
 
 ## Included
 
@@ -68,6 +126,8 @@ Byte uses a transparent shell with animated pixels. The waveform follows the mic
 
 ## Preview limits
 
-Recordings stop at three minutes. Live partial transcripts are unavailable. Use manual copy for terminals, multiline text or unsupported fields. Automatic insertion depends on the target app and Windows privilege level. Review important names, numbers and commands.
+In one local CUDA benchmark, Whisper Small took 5.46 seconds cold and 1.44 seconds warm to decode the first 0.8 seconds of synthetic English audio. The warm four-second final pass took 1.92 seconds. Timings depend on hardware and load. Slow previews can delay final decoding. Turn off live preview to avoid this queue. See [project status](../PROJECT_STATUS.md) for the test setup and remaining roadmap.
+
+Recordings stop at three minutes by default. Local-only dictation can be extended to ten minutes. Optional local previews show recent speech. Use manual copy for terminals, multiline text or unsupported fields. Automatic insertion depends on the target app and Windows privilege level. Review important names, numbers and commands.
 
 See [verification results](../PROJECT_STATUS.md), the [manual acceptance checklist](TESTING.md) and [troubleshooting](TROUBLESHOOTING.md) before deploying to another machine.

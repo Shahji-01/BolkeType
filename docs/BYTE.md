@@ -1,12 +1,22 @@
 # Byte Chat and Actions
 
-Open **Byte** in the sidebar. The floating companion is optional. With the companion enabled, right-click it and choose **Talk to Byte**. To test without a microphone, type requests in the same panel.
+New voice installations use `%LOCALAPPDATA%\BolKe Type\voices`. If you already have `%LOCALAPPDATA%\GupShup Likho\voices`, keep using that folder for both engines. BolKe Type checks it first.
 
-## Local setup in 0.7.0
+Open **Byte** in the sidebar. The floating companion is optional. Select Byte, Switch or Dot under **Settings → General**. Right-click the visible companion and choose **Talk to** followed by its name. Each uses the same local assistant and confirmation settings. To test without a microphone, type requests in the same panel.
+
+## Try the five changes in 0.8.0
+
+1. Hold the Byte shortcut to interrupt a spoken answer and ask a new question. Kokoro starts loading during voice capture and stays available for three minutes after playback. To interrupt without touching the keyboard, enable both listening options in Settings → Byte. Say “Hey Byte, stop” or “हे बाइट रुको” during playback. Use headphones. Voice interruption works after local transcription and can take a few seconds. Wait for silence before giving the next command.
+2. Join up to five supported tasks with “then”, “phir” or “फिर”. Try “Create a folder called Projects, then create a Python file called example, then move it to Projects”. Approve each file change. A declined or failed step stops the sequence. Earlier completed changes remain. Use searches, reminders and message drafts as the final step. Byte keeps their contents together. Discovered Start menu apps require a separate request.
+3. Watch the mouth follow Kokoro audio. Byte nods while speaking and shows sparkles when a task finishes. Windows reduced-motion settings disable these effects.
+4. Under **Local voice input**, choose automatic detection, English, Hindi or Hinglish. Hinglish biases recognition toward Hindi with English technical terms. It can produce Devanagari. Reply language and ordinary dictation are separate.
+5. With local-only mode and Ollama enabled, select an error in your editor, hold the Actions shortcut and say “Explain this error”. Approve the selection, then ask “How do I fix it?” For a screen description, say “Describe my screen”, approve once and ask “About that, what app was visible?” Say “Clear context” to forget the reference. This temporary context expires after three minutes and stays out of saved preferences and chat memory.
+
+## Local setup in 0.8.0
 
 For English replies to English, Hindi and Hinglish input, choose **English** and **Kokoro · Heart (English)** in Settings → Byte. Adjust speed and pitch, then save. The configured development machine uses `byte-gemma:latest`. On another machine, choose an installed Ollama model from `ollama list`. A local vision model is required for screen descriptions.
 
-Kokoro is an optional separate installation. In `%LOCALAPPDATA%\GupShup Likho\voices`, use a Python virtual environment named `kokoro` with `kokoro-onnx` installed. Place `kokoro-v1.0.onnx` and `voices-v1.0.bin` directly in the voices folder. Windows speech is available without those files.
+Kokoro is an optional separate installation. In `%LOCALAPPDATA%\BolKe Type\voices`, use a Python virtual environment named `kokoro` with `kokoro-onnx` installed. Place `kokoro-v1.0.onnx` and `voices-v1.0.bin` directly in the voices folder. Windows speech is available without those files.
 
 - Under **Hands-free listening & memory**, enable listening only if you want the microphone active while idle. Use local-only mode and local speech. Say “Hey Byte, open Google” in one breath. False triggers are possible.
 - With local memory enabled, try “Remember that I like brief replies” and “What do you remember about me?” Clear the conversation to erase saved context.
@@ -22,7 +32,7 @@ Kokoro is an optional separate installation. In `%LOCALAPPDATA%\GupShup Likho\vo
 5. For local questions, code explanations, summaries and writing, start Ollama and run `ollama pull qwen3:4b-instruct` once. Enter `qwen3:4b-instruct` under **Settings → Byte → Local Ollama model for Byte** and save. This setting leaves dictation editing alone. If blank, Byte shares **Providers → Text enhancement**. Cloud providers require turning off local-only mode and configuring a key and model.
 6. For offline neural speech, choose **Piper · Rohan (Hindi) + Ryan (English)** and **Match my language**. Byte uses Rohan for replies containing Devanagari and Ryan otherwise. Latin-only Hinglish can sound English. Press **Esc** to interrupt. If Piper fails to start, Byte tries a Windows voice.
 
-The Piper option requires a separate local installation. Under `%LOCALAPPDATA%\GupShup Likho\voices`, create a Python 3.12 virtual environment named `piper`, install `piper-tts==1.9.1` there and place both the ONNX and ONNX JSON files for each voice directly in the voices directory. The [Rohan](https://huggingface.co/rhasspy/piper-voices/tree/main/hi/hi_IN/rohan/medium) and [Ryan](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ryan/medium) files stay on this computer. They are not included with the app.
+The Piper option requires a separate local installation. Under `%LOCALAPPDATA%\BolKe Type\voices`, create a Python 3.12 virtual environment named `piper`, install `piper-tts==1.9.1` there and place both the ONNX and ONNX JSON files for each voice directly in the voices directory. The [Rohan](https://huggingface.co/rhasspy/piper-voices/tree/main/hi/hi_IN/rohan/medium) and [Ryan](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ryan/medium) files stay on this computer. They are not included with the app.
 
 Chat answers use the last four exchanges as context. Clear conversation resets that context. Conversation text and actions stay out of dictation history. The provider receives the question and recent context when used. See [Privacy](PRIVACY.md). Windows voices depend on installed speech packs. Long spoken replies stop after 1,400 characters or two minutes. The full text remains visible.
 

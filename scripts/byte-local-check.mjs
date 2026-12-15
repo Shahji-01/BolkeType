@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
-const executablePath = path.resolve('release', version, 'win-unpacked', 'GupShup Likho.exe');
+const executablePath = path.resolve('release', version, 'win-unpacked', 'BolKe Type.exe');
 fs.mkdirSync('.local', { recursive: true });
 const folder = fs.mkdtempSync(path.resolve('.local/byte-check-'));
 const docs = path.join(folder, 'Documents');
@@ -51,6 +51,8 @@ try {
     localOnly: true,
     byteRemember: true,
     byteSpeak: false,
+    timeoutSeconds: 180,
+    maxOutput: 300,
     byteLanguage: 'en',
     onboarded: true,
     chatShortcut: '',
@@ -62,14 +64,21 @@ try {
   });
   await page.reload();
   await page.getByRole('button', { name: 'Byte', exact: true }).click();
+  for (const [style, text] of [
+    ['Professional English', 'Kal 5 PM tak project complete kar dena.'],
+    ['Developer prompt', 'Ek responsive login page banao with Google login.'],
+  ]) {
+    const response = await call('studio.transform', { text, style });
+    assert.ok(response.trim().length > 5);
+    if (style === 'Professional English') assert.match(response, /tomorrow/i);
+    console.log(style, response.slice(0, 170));
+  }
   const apps = await call('assistant.apps');
   assert.ok(apps.length > 0);
   console.log('Installed app entries', apps.length);
-  await ask('Create a folder called Projects');
-  await ask('Create a Python file called example');
+  await ask('Create a folder called Projects, then create a Python file called example');
   assert.ok(fs.existsSync(path.join(docs, 'example.py')));
-  await ask('Rename it to sample.py');
-  await ask('Move it to Projects');
+  await ask('Rename it to sample.py then move it to Projects');
   assert.ok(fs.existsSync(path.join(docs, 'Projects', 'sample.py')));
   console.log('Create, rename, move passed');
   await ask('Remember that I like brief replies');
@@ -127,6 +136,9 @@ try {
     await ask('Describe my screen');
     assert.equal(await ctx.app.evaluate(() => globalThis.sampleRequests), 1);
     console.log('Sample description', await page.locator('.byte-exchange div p').last().innerText());
+    await ask('About that, what kind of application was visible?');
+    console.log('Follow-up', await page.locator('.byte-exchange div p').last().innerText());
+    assert.ok(!fs.existsSync(path.join(folder, 'byte-context.bin')));
   }
 } finally {
   await ctx.app.close();

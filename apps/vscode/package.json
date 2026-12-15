@@ -1,0 +1,43 @@
+{
+  "name": "byte-developer",
+  "displayName": "BolKe Type · Byte Developer",
+  "publisher": "gupshup-likho",
+  "version": "0.14.0",
+  "description": "Export a local voice snippet pack for project files and turn selected text into developer identifiers.",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.cjs",
+  "categories": [
+    "Other"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "byte.workspace",
+        "title": "Byte: Start a Workspace Task and Open Local Preview"
+      },
+      {
+        "command": "byte.symbols",
+        "title": "Byte: Export Selected Project Symbols for Speech"
+      },
+      {
+        "command": "byte.files",
+        "title": "Byte: Export Workspace Voice Snippets"
+      },
+      {
+        "command": "byte.identifier",
+        "title": "Byte: Format Selected Identifier"
+      },
+      {
+        "command": "byte.prompt",
+        "title": "Byte: Build Prompt from Selection"
+      }
+    ]
+  }
+}

@@ -44,8 +44,29 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
   return (
     <section className="panel form-panel">
       <h2>Byte assistant</h2>
+      <label>
+        Local voice input
+        <select
+          value={s.byteInput}
+          onChange={(e) => change({ ...s, byteInput: e.target.value as Settings['byteInput'] })}
+        >
+          <option value="auto">Detect language automatically</option>
+          <option value="hinglish">Hinglish · Hindi with English terms</option>
+          <option value="hi">Hindi</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <small>
+        Applies to Byte and wake listening. Try Hinglish for mixed speech. Reply language and dictation stay
+        independent.
+      </small>
       <details>
         <summary>Hands-free listening &amp; memory</summary>
+        <small>
+          In local-only mode with Ollama, ask “Explain this error” while text is selected, then “How do I fix
+          it?” The approved selection or screen description stays available for three minutes. Say “Clear
+          context” to forget it sooner.
+        </small>
         <label>
           <input
             type="checkbox"
@@ -56,6 +77,20 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
           />{' '}
           Listen for “Hey Byte”
         </label>
+        <label>
+          <input
+            type="checkbox"
+            style={{ width: 'auto' }}
+            disabled={!s.byteWake}
+            checked={s.byteWake && s.byteInterrupt}
+            onChange={(e) => change({ ...s, byteInterrupt: e.target.checked })}
+          />{' '}
+          Listen for “Hey Byte, stop” during replies
+        </label>
+        <small>
+          Use headphones to reduce echo. During playback, voice interruption can only stop speech. Hold your
+          Byte shortcut to ask a new question immediately.
+        </small>
         <small>
           Uses the microphone in the background, including in the tray. Requires local-only mode and a local
           speech model. Say “Hey Byte, open Google” in one breath. Nearby voices can trigger actions.
@@ -120,6 +155,9 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
           <option value="friendly">Friendly</option>
           <option value="concise">Concise</option>
           <option value="teacher">Teacher</option>
+          <option value="professional">Professional</option>
+          <option value="developer">Developer</option>
+          <option value="minimal">Minimal</option>
         </select>
       </label>
       <label className="field">
@@ -221,7 +259,7 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
       </label>
       <details>
         <summary>Reminders ({alarms.length})</summary>
-        <small>Keep GupShup Likho running for reminders. Missed reminders appear when it next opens.</small>
+        <small>Keep BolKe Type running for reminders. Missed reminders appear when it next opens.</small>
         {alarms.map((a) => (
           <div key={a.id}>
             <p>{a.value}</p>
@@ -376,6 +414,8 @@ function Draft({ initial, settings }: { initial: MessageDraft; settings: Setting
   );
 }
 export function AssistantPage({
+  handsFree,
+  conversation,
   partial,
   settings,
   replies,
@@ -386,6 +426,8 @@ export function AssistantPage({
   active,
 }: {
   settings: Settings;
+  handsFree: ReactNode;
+  conversation: boolean;
   partial: string;
   replies: ByteReply[];
   clear: () => void;
@@ -397,6 +439,11 @@ export function AssistantPage({
   const [mode, select] = useState<AssistantMode>(replies.at(-1)?.mode || 'chat');
   const [text, write] = useState('');
   const latest = useRef<HTMLElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = thread.current;
+    if (el && partial) el.scrollTop = el.scrollHeight;
+  }, [partial]);
   useEffect(() => {
     if (replies.length) latest.current?.scrollIntoView({ block: 'nearest' });
   }, [replies.length]);
@@ -419,13 +466,25 @@ export function AssistantPage({
     <div className="byte-page">
       <section className="panel form-panel byte-compose">
         <div className="row byte-head">
-          <div className="byte-icon" data-speaking={speaking}>
-            <ByteArt mood={speaking ? 'done' : busy ? 'thinking' : 'idle'} />
+          <div className="tabs">
+            {(['chat', 'actions'] as const).map((m) => (
+              <button
+                key={m}
+                disabled={busy || active || conversation}
+                aria-pressed={mode === m}
+                onClick={() => select(m)}
+              >
+                {m === 'chat' ? <MessageCircle size={15} /> : <AudioLines size={15} />}
+                {m === 'chat' ? 'Chat' : 'Actions'}
+              </button>
+            ))}
           </div>
-          <div>
-            <h2>Talk to Byte</h2>
-            <small>English · हिन्दी · Hinglish</small>
-          </div>
+          {handsFree}
+          {(busy || partial) && (
+            <button className="button" onClick={() => void window.gupshup.request('assistant.cancel')}>
+              Cancel request
+            </button>
+          )}
           {speaking && (
             <button className="button" onClick={() => void window.gupshup.request('assistant.stop')}>
               <VolumeX size={16} />
@@ -436,89 +495,114 @@ export function AssistantPage({
             Preferences
           </button>
         </div>
-        <div className="tabs">
-          {(['chat', 'actions'] as const).map((m) => (
-            <button key={m} aria-pressed={mode === m} onClick={() => select(m)}>
-              {m === 'chat' ? <MessageCircle size={15} /> : <AudioLines size={15} />}
-              {m === 'chat' ? 'Chat' : 'Actions'}
-            </button>
-          ))}
+
+        <div className="dialog-space" ref={thread}>
+          {replies.length === 0 && !partial && (
+            <div className="byte-welcome">
+              <div className="byte-icon" data-speaking={speaking}>
+                <ByteArt mood={busy ? 'thinking' : active ? 'done' : 'idle'} />
+              </div>
+              <h2>
+                {conversation
+                  ? 'I’m listening'
+                  : active
+                    ? 'Listening…'
+                    : mode === 'chat'
+                      ? 'What’s on your mind?'
+                      : 'What can I do for you?'}
+              </h2>
+              <p>
+                {conversation
+                  ? 'Say “stop conversation” or press Esc to finish.'
+                  : mode === 'chat'
+                    ? 'Speak in English, Hindi or Hinglish.'
+                    : 'Open apps, search the web or prepare a draft.'}
+              </p>
+            </div>
+          )}
+          {replies.length > 0 && (
+            <div className="section-heading">
+              <small>Recent conversation · This session</small>
+              <button disabled={active || busy} onClick={clear}>
+                Clear conversation
+              </button>
+            </div>
+          )}
+          <div aria-live="polite">
+            {partial && (
+              <article className="byte-exchange">
+                <div>
+                  <strong>Byte</strong>
+                  <p>{partial}</p>
+                </div>
+              </article>
+            )}
+            {replies.map((r, i) => (
+              <article ref={i === replies.length - 1 ? latest : undefined} key={i} className="byte-exchange">
+                <p>{r.question}</p>
+                <div>
+                  <strong>Byte</strong>
+                  <p>{r.answer}</p>
+                  {r.draft && <Draft initial={r.draft} settings={settings} />}
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
-        {mode === 'chat' ? (
-          <small>
-            Try “Open VS Code”, “Search for React on Google” or “Create a file called notes.txt”.{' '}
-            {settings.byteOllamaModel
-              ? 'Local chat · ' + settings.byteOllamaModel
-              : settings.enhancementProvider === 'none'
-                ? 'For general questions, choose a model in Preferences.'
-                : 'Chat uses ' + settings.enhancementProvider + '.'}
-          </small>
-        ) : (
-          <small>
-            Try “Google kholo”, “आवाज़ बढ़ाओ” or “Message Rahul saying I’ll be late”. Select text in another app
-            and use the Actions shortcut, or paste text after “Summarize:” or “Explain:”.
-          </small>
-        )}
-        <textarea
-          aria-label="Ask Byte"
-          maxLength={12000}
-          rows={3}
-          value={text}
-          placeholder={
-            mode === 'chat' ? 'Ask a question or request a task…' : 'What would you like Byte to do?'
-          }
-          onChange={(e) => write(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void ask();
+        <div className="byte-input">
+          <textarea
+            aria-label="Ask Byte"
+            disabled={busy || conversation}
+            maxLength={12000}
+            rows={3}
+            value={text}
+            placeholder={
+              mode === 'chat' ? 'Ask a question or request a task…' : 'What would you like Byte to do?'
             }
-          }}
-        />
-        <div className="row">
-          {!busy && hold(mode)}
-          <button
-            className="button primary"
-            disabled={busy || active || !text.trim()}
-            onClick={() => void ask()}
-          >
-            {busy ? 'Working…' : mode === 'chat' ? 'Ask Byte' : 'Run action'}
-          </button>
+            onChange={(e) => write(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void ask();
+              }
+            }}
+          />
+          <div className="row">
+            {!busy && !conversation && hold(mode)}
+            <details className="examples">
+              <summary>Examples</summary>
+              <div>
+                {(mode === 'chat'
+                  ? ['What is my shortcut?', 'Which model am I using?', 'Where is my text?', 'Am I offline?']
+                  : ['Open VS Code', 'Google kholo', 'Write an email requesting leave']
+                ).map((q) => (
+                  <button
+                    key={q}
+                    onClick={(e) => {
+                      write(q);
+                      e.currentTarget.closest('details')!.open = false;
+                    }}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </details>
+            <button
+              className="button primary"
+              disabled={busy || active || conversation || !text.trim()}
+              onClick={() => void ask()}
+            >
+              {busy ? 'Working…' : mode === 'chat' ? 'Ask Byte' : 'Run action'}
+            </button>
+          </div>
+          {error && (
+            <small className="error" role="alert">
+              {error}
+            </small>
+          )}
         </div>
-        {error && (
-          <small className="error" role="alert">
-            {error}
-          </small>
-        )}
       </section>
-      {replies.length > 0 && (
-        <div className="section-heading">
-          <small>Recent conversation · This session</small>
-          <button disabled={active || busy} onClick={clear}>
-            Clear conversation
-          </button>
-        </div>
-      )}
-      <div aria-live="polite">
-        {partial && (
-          <article className="byte-exchange">
-            <div>
-              <strong>Byte</strong>
-              <p>{partial}</p>
-            </div>
-          </article>
-        )}
-        {replies.map((r, i) => (
-          <article ref={i === replies.length - 1 ? latest : undefined} key={i} className="byte-exchange">
-            <p>{r.question}</p>
-            <div>
-              <strong>Byte</strong>
-              <p>{r.answer}</p>
-              {r.draft && <Draft initial={r.draft} settings={settings} />}
-            </div>
-          </article>
-        ))}
-      </div>
     </div>
   );
 }

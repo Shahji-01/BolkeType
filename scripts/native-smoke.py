@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'services/ai-engine
 from app.native import foreground, paste
 
 root = tk.Tk()
-root.title('GupShup Likho — controlled insertion test')
+root.title('BolKe Type — controlled insertion test')
 root.geometry('450x180')
 field = tk.Text(root)
 field.pack(fill='both', expand=True)

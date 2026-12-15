@@ -3,10 +3,15 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { app } from 'electron';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export class LocalService {
   private child?: ChildProcess;
   private port = 0;
+  private lastSpeech = 0;
+  get speechIdleMs() {
+    return this.lastSpeech ? Date.now() - this.lastSpeech : 0;
+  }
   private token = '';
   private starting?: Promise<void>;
   private stopping = false;
@@ -33,6 +38,10 @@ export class LocalService {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        ...(app.isPackaged &&
+        !fs.existsSync(path.join(root, 'ai-engine/_internal/nvidia/cublas/bin/cublas64_12.dll'))
+          ? { CUDA_VISIBLE_DEVICES: '-1' }
+          : {}),
         GUPSHUP_PARENT_PID: String(process.pid),
         GUPSHUP_SESSION_TOKEN: this.token,
         GUPSHUP_DATA_DIR: app.getPath('userData'),
@@ -81,11 +90,29 @@ export class LocalService {
   }
   async call<T = unknown>(action: string, data: unknown = {}, signal?: AbortSignal): Promise<T> {
     await this.start();
-    const response = await fetch(`http://127.0.0.1:${this.port}/rpc`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, data }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(240000)]) : AbortSignal.timeout(240000),
+    if (['preview', 'transcribe', 'model.warm'].includes(action)) this.lastSpeech = Date.now();
+    if (action === 'model.unload') this.lastSpeech = 0;
+    const request = () =>
+      fetch(`http://127.0.0.1:${this.port}/rpc`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, data }),
+        signal: AbortSignal.any([
+          ...(signal ? [signal] : []),
+          AbortSignal.timeout(action === 'health' ? 8000 : 240000),
+        ]),
+      });
+    const response = await request().catch(async (error) => {
+      // Only repeat local recognition. Never replay writes, app actions or input dispatch.
+      if (action !== 'transcribe' || !(error instanceof TypeError) || signal?.aborted || this.stopping)
+        throw error;
+      const child = this.child;
+      await delay(180, undefined, { signal });
+      if (this.stopping) throw error;
+      if (this.child === child && child?.exitCode != null) this.port = 0;
+      await this.start();
+      signal?.throwIfAborted();
+      return request();
     });
     if (!response.ok) {
       const result = (await response.json()) as { detail?: string };

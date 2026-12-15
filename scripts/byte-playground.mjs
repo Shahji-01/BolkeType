@@ -48,7 +48,7 @@ window.gupshup={
 ${script}
 </script></body></html>`;
 const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Meet Byte · GupShup Likho</title>
+<title>Meet Byte · BolKe Type</title>
 <style>
 body{margin:0;color:#f7f1e9;background:radial-gradient(ellipse at 50% 40%,#393633,#18181b 75%);height:100dvh;text-align:center;font-family:system-ui;overflow:hidden;user-select:none}
 h1{font-weight:530;letter-spacing:-.055em;margin:0;font-size:clamp(32px,7vh,70px)}
@@ -58,7 +58,7 @@ footer{position:absolute;bottom:6%;width:100%;font-size:clamp(13px,2.4vh,19px)}
 p{margin:8px 18px;color:#c0b9b5;font-size:.82em}
 iframe{border:0;position:fixed;inset:0;width:min(74vw,52vh,360px);aspect-ratio:1;height:auto;color-scheme:normal}
 </style>
-<header><small>GupShup Likho</small><h1>Meet Byte</h1></header>
+<header><small>BolKe Type</small><h1>Meet Byte</h1></header>
 <footer>Hover for a wink · Tap for hearts · Drag to play<p>Hold to simulate dictation. This demo never uses your microphone.</p><p>Double-click to recenter.</p></footer>
 <iframe title="Byte companion" allow="microphone 'none'"></iframe>
 <script>

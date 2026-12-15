@@ -1,0 +1,332 @@
+import { useState, useRef } from 'react';
+import { SponsorWall, GiftByte, type Sponsor } from './SponsorWall';
+import {
+  amount,
+  gifts,
+  rupees,
+  topics,
+  contactURL,
+  destination,
+  paymentTarget,
+  sponsorMinimum,
+  sponsorDraft,
+  sponsorName,
+} from './support';
+
+function SponsorRequest({
+  desktop,
+  value,
+  name,
+  setName,
+}: {
+  desktop: boolean;
+  value: number;
+  name: string;
+  setName: (s: string) => void;
+}) {
+  const [approvedName, approve] = useState<string | null>(null);
+  const consent = approvedName === name;
+  const [status, setStatus] = useState('');
+  const draft = sponsorDraft(name, value, consent);
+  const invalid = !!name && !sponsorName.safeParse(name).success;
+  async function request() {
+    if (!draft || !destination.email) return;
+    try {
+      if (desktop) await window.gupshup.request('support.contact', draft);
+      else window.location.href = contactURL(draft);
+      setStatus('Add the date and payment reference in your email app, then send the request for review.');
+    } catch {
+      setStatus('Could not open your email app. Contact ' + destination.email + ' privately.');
+    }
+  }
+  return (
+    <div className="sponsor-request">
+      <strong>Get your name on the landing page</strong>
+      <small>
+        One-time contributions of {rupees(sponsorMinimum)} or more qualify. We’ll check the payment before
+        publishing your chosen name. You can also stay anonymous.
+      </small>
+      {destination.email ? (
+        <details>
+          <summary>Already paid? Request a listing</summary>
+          <label>
+            Public name or alias
+            <input
+              maxLength={48}
+              value={name}
+              aria-invalid={invalid}
+              onChange={(e) => {
+                setName(e.target.value);
+                approve(null);
+                setStatus('');
+              }}
+            />
+          </label>
+          {invalid && (
+            <small role="alert">Use a name with letters, numbers, spaces or simple punctuation.</small>
+          )}
+          <label className="sponsor-opt">
+            <input
+              type="checkbox"
+              checked={consent}
+              onChange={(e) => {
+                approve(e.target.checked ? name : null);
+                setStatus('');
+              }}
+            />
+            I agree to show this name publicly on the landing page.
+          </label>
+          <small>
+            In your email, add the payment date and reference. Never include a PIN, OTP or bank details. Email{' '}
+            {destination.email} to change or remove your name.
+          </small>
+          <button type="button" className="support-action" disabled={!draft} onClick={() => void request()}>
+            Review private email ↗
+          </button>
+          <small role="status">{status}</small>
+        </details>
+      ) : (
+        <small>Private listing requests aren’t open yet. Keep payment details out of public issues.</small>
+      )}
+    </div>
+  );
+}
+
+export function SupportPanel({
+  desktop = false,
+  sponsors = [],
+}: {
+  desktop?: boolean;
+  sponsors?: readonly Sponsor[];
+}) {
+  const [name, setName] = useState('');
+  const [anonymous, hide] = useState(false);
+  const [previewRevision, revise] = useState(0);
+  const giftsBox = useRef<HTMLElement>(null);
+  const [pick, choose] = useState<number>(0),
+    [custom, edit] = useState(''),
+    [qr, show] = useState(''),
+    [error, fail] = useState('');
+  const [topic, select] = useState<(typeof topics)[number]>('Feedback'),
+    [message, write] = useState(''),
+    [notice, tell] = useState('');
+  const n = pick < 0 ? amount(custom) : gifts[pick][2];
+  const target = paymentTarget(n);
+  function change(i: number) {
+    choose(i);
+    show('');
+    fail('');
+  }
+  async function support() {
+    if (!target) return;
+    try {
+      if (target.kind === 'upi') {
+        const qr = await import('qrcode');
+        const image = await qr.toDataURL(target.url, { width: 300 });
+        show(target.url + '|' + image);
+      } else if (desktop) await window.gupshup.request('support.payment', { amount: n });
+      else window.open(target.url, '_blank', 'noopener,noreferrer');
+    } catch {
+      fail('Could not open payment details. Please try again.');
+    }
+  }
+  async function contact() {
+    const draft = { topic, message };
+    try {
+      if (desktop) await window.gupshup.request('support.contact', draft);
+      else window.open(contactURL(draft), '_blank', 'noopener,noreferrer');
+      tell(
+        'Review your draft in ' +
+          (destination.email ? 'your email app' : 'GitHub') +
+          '. You decide when to send it.',
+      );
+    } catch {
+      tell('Could not open your draft. Use Copy message to keep a copy.');
+    }
+  }
+  const ready = !!paymentTarget(1);
+  return (
+    <div className="byte-support">
+      {!desktop && (
+        <SponsorWall
+          sponsors={sponsors}
+          name={name}
+          setName={(next) => {
+            setName(next);
+            revise((revision) => revision + 1);
+          }}
+          anonymous={anonymous}
+          hide={hide}
+          onChoose={() => {
+            change(3);
+            const box = giftsBox.current!;
+            box.querySelectorAll<HTMLButtonElement>('.gift-list button')[3]?.focus({ preventScroll: true });
+            box.scrollIntoView({
+              block: 'center',
+              behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+            });
+          }}
+        />
+      )}
+      <section ref={giftsBox} className="support-box support-gifts">
+        <div className="support-top">
+          <div>
+            <span className="support-kicker">Optional · one time</span>
+            <h3>Support the developer</h3>
+          </div>
+          {desktop && <img width="68" height="68" alt="" src="byte.png" />}
+        </div>
+        <p>BolKe Type is free. If Byte saved you some typing, you can chip in toward development.</p>
+        <div role="group" aria-label="Choose a contribution" className="gift-list">
+          {gifts.map(([icon, title, price], i) => (
+            <button key={title} type="button" aria-pressed={pick === i} onClick={() => change(i)}>
+              <span aria-hidden="true">{icon}</span>
+              <span className="gift-title">
+                {title}
+                {price === sponsorMinimum && <small>Optional name on the landing page</small>}
+              </span>
+              <strong>{rupees(price)}</strong>
+            </button>
+          ))}
+          <button type="button" aria-pressed={pick < 0} onClick={() => change(-1)}>
+            <span aria-hidden="true">₹</span>Custom amount
+            <strong>{amount(custom) ? rupees(amount(custom)) : 'Choose'}</strong>
+          </button>
+        </div>
+        {!desktop && <GiftByte key={pick} tier={n >= sponsorMinimum ? 3 : pick < 0 ? 4 : pick} />}
+        {pick < 0 && (
+          <label>
+            Amount in whole rupees
+            <input
+              autoFocus
+              inputMode="numeric"
+              value={custom}
+              placeholder="Enter amount"
+              onChange={(e) => {
+                edit(e.target.value);
+                change(-1);
+              }}
+              aria-invalid={!!custom && !n}
+            />
+          </label>
+        )}
+        {pick < 0 && !n && <small>Enter a whole number from ₹1 to ₹9,99,999.</small>}
+        {ready ? (
+          <>
+            <button
+              type="button"
+              className="support-action"
+              disabled={!target}
+              onClick={() => void support()}
+            >
+              {target?.kind === 'upi' ? 'Show UPI QR' : 'Open payment page'}
+              {n ? ' · ' + rupees(n) : ''}
+            </button>
+            {target?.kind === 'web' && (
+              <small>Enter {rupees(n)} on the payment page. Check the amount before confirming.</small>
+            )}
+            {target?.kind === 'upi' && qr.startsWith(target.url + '|') && (
+              <div className="support-qr">
+                <img src={qr.split('|')[1]} alt={'UPI QR for ' + rupees(n)} />
+                <small>
+                  Check {destination.payee} · {destination.upi} and {rupees(n)} before approving in your UPI
+                  app.
+                </small>
+                {!desktop && <a href={target.url}>Open UPI app</a>}
+              </div>
+            )}
+          </>
+        ) : (
+          <small role="status">Contributions aren’t open yet. You can still help by sharing feedback.</small>
+        )}
+        {error && <small role="alert">{error}</small>}
+        {n >= sponsorMinimum &&
+          (anonymous ? (
+            <div className="sponsor-request">Anonymous support · Your name stays off the wall.</div>
+          ) : (
+            <SponsorRequest
+              key={n + '-' + previewRevision}
+              name={name}
+              setName={setName}
+              value={n}
+              desktop={desktop}
+            />
+          ))}
+      </section>
+      <section className="support-box">
+        <span className="support-kicker">Get in touch</span>
+        <h3>Need something custom?</h3>
+        <p>Ask a question, suggest an improvement, or describe a workflow you’d like Byte to handle.</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void contact();
+          }}
+        >
+          <label>
+            Topic
+            <select
+              value={topic}
+              onChange={(e) => {
+                select(e.target.value as typeof topic);
+                tell('');
+              }}
+            >
+              {topics.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Your message
+            <textarea
+              rows={5}
+              maxLength={500}
+              value={message}
+              required
+              placeholder={
+                topic === 'Custom request'
+                  ? 'Which app do you use? What would you like to automate?'
+                  : topic === 'Bug report'
+                    ? 'What happened? What did you expect?'
+                    : 'What’s on your mind?'
+              }
+              onChange={(e) => {
+                write(e.target.value);
+                tell('');
+              }}
+            />
+          </label>
+          <small>
+            {message.length}/500 ·{' '}
+            {destination.email
+              ? 'Opens your email app for review.'
+              : 'Opens a draft on GitHub. Posted issues may be public.'}{' '}
+            Leave out personal data, transcripts and keys.
+          </small>
+          <div className="support-actions">
+            <button className="support-action" disabled={!message.trim()}>
+              {destination.email ? 'Review email' : 'Review on GitHub'} ↗
+            </button>
+            <button
+              type="button"
+              disabled={!message.trim()}
+              onClick={async () => {
+                try {
+                  if (desktop) await window.gupshup.request('clipboard.copy', { text: message });
+                  else await navigator.clipboard.writeText(message);
+                  tell('Message copied.');
+                } catch {
+                  tell('Select the message and copy it manually.');
+                }
+              }}
+            >
+              Copy message
+            </button>
+          </div>
+          <small role="status">{notice}</small>
+        </form>
+      </section>
+    </div>
+  );
+}

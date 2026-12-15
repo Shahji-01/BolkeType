@@ -1,3 +1,5 @@
+import { contactSchema } from './support';
+import { studioSchema, styleSchema } from './studio';
 import { z } from 'zod';
 
 export const modes = ['verbatim', 'clean', 'smart', 'developer'] as const;
@@ -50,6 +52,10 @@ export type MessageDraft = z.infer<typeof draftSchema>;
 export type ByteReply = { question: string; answer: string; draft?: MessageDraft; mode: AssistantMode };
 export const settingsSchema = z
   .object({
+    studio: studioSchema.default(() => studioSchema.parse({})),
+    rewriteShortcut: z.string().max(80).default(''),
+    centerShortcut: z.string().max(80).default(''),
+    undoShortcut: z.string().max(80).default(''),
     onboarded: z.boolean(),
     theme: z.enum(['system', 'light', 'dark']),
     localOnly: z.boolean(),
@@ -76,12 +82,14 @@ export const settingsSchema = z
     byteSpeed: z.number().min(0.75).max(1.4).default(1),
     bytePitch: z.number().min(-4).max(4).default(0),
     byteRemember: z.boolean().default(false),
+    byteInput: z.enum(['auto', 'en', 'hi', 'hinglish']).default('auto'),
+    byteInterrupt: z.boolean().default(false),
     byteWake: z.boolean().default(false),
     autoUpdate: z.boolean().default(false),
     byteOllamaModel: z.string().trim().max(150).default(''),
     byteVoice: z.string().max(200),
     byteLanguage: z.enum(['auto', 'en', 'hi', 'hinglish']),
-    byteStyle: z.enum(['friendly', 'concise', 'teacher']),
+    byteStyle: z.enum(['friendly', 'concise', 'teacher', 'professional', 'developer', 'minimal']),
     bytePermission: z.enum(['automatic', 'ask', 'restricted']),
     byteContacts: z.string().max(6000),
     pushShortcut: z.string().max(80),
@@ -110,6 +118,10 @@ export const settingsSchema = z
   .strict();
 export type Settings = z.infer<typeof settingsSchema>;
 export const defaults: Settings = {
+  studio: studioSchema.parse({}),
+  rewriteShortcut: '',
+  centerShortcut: '',
+  undoShortcut: '',
   onboarded: false,
   theme: 'system',
   localOnly: true,
@@ -137,6 +149,8 @@ export const defaults: Settings = {
   byteSpeed: 1,
   bytePitch: 0,
   byteRemember: false,
+  byteInput: 'auto',
+  byteInterrupt: false,
   byteWake: false,
   autoUpdate: false,
   byteOllamaModel: '',
@@ -148,7 +162,7 @@ export const defaults: Settings = {
   pushShortcut: 'Control+Alt+Space',
   openShortcut: 'CommandOrControl+Shift+L',
   pasteShortcut: 'CommandOrControl+Alt+Shift+V',
-  insertion: 'preview',
+  insertion: 'auto',
   restoreClipboard: true,
   historyEnabled: true,
   retentionDays: 30,
@@ -206,8 +220,11 @@ export type State =
   | 'FAILED'
   | 'RETRYING';
 export type HoldSource = 'shortcut' | 'button' | 'byte';
-export type BytePreferences = { visible: boolean; size: number };
+export const companions = ['Byte', 'Switch', 'Dot'] as const;
+export type Companion = (typeof companions)[number];
+export type BytePreferences = { visible: boolean; size: number; companion?: Companion };
 export interface Snapshot {
+  review?: string[];
   assistant?: AssistantMode;
   hold?: HoldSource;
   state: State;
@@ -255,18 +272,23 @@ export interface InitData {
   diagnostics: { time: string; event: string; state?: string; duration?: number }[];
 }
 export type AppEvent =
+  | { type: 'window.visibility'; visible: boolean }
+  | { type: 'studio.open'; text: string; message: string; preview?: string }
+  | { type: 'studio.look'; skin: string; accessory: string; motion: boolean }
+  | { type: 'live'; text: string }
   | { type: 'assistant.partial'; text: string }
   | { type: 'assistant.reaction'; mood: 'heart' | 'wink' | 'landed' }
   | { type: 'assistant.lock'; locked: boolean }
   | { type: 'assistant.reply'; reply: ByteReply }
   | { type: 'assistant.stop' }
-  | { type: 'assistant.speaking'; active: boolean }
+  | { type: 'assistant.speaking'; active: boolean; levels?: number[] }
   | { type: 'byte.caption'; text: string; left: boolean; duration: number; start: number }
   | { type: 'byte.preferences'; value: BytePreferences }
   | { type: 'sound'; state: State }
   | { type: 'byte.state'; state: State; review?: boolean }
   | { type: 'level'; level: number; duration: number }
   | { type: 'state'; snapshot: Snapshot }
+  | { type: 'palette' }
   | { type: 'record:start'; settings: Settings; session: number }
   | { type: 'record:stop' }
   | { type: 'record:cancel' }
@@ -282,19 +304,89 @@ declare global {
 }
 
 export const operations = {
+  'studio.transform': z.object({ text: z.string().trim().min(1).max(30000), style: styleSchema }),
+  'studio.accept': z.object({ text: z.string().trim().min(1).max(10000) }),
+  'studio.checkpoint': z.object({
+    session: z.number().int(),
+    audio: z.instanceof(ArrayBuffer).refine((a) => a.byteLength >= 44 && a.byteLength <= 19_200_044),
+  }),
+  'studio.recover': z.object({
+    action: z.enum(['list', 'decode', 'delete']),
+    id: z.string().uuid().optional(),
+  }),
+  'studio.phrase': z.object({
+    offset: z.number().int().min(0).max(19200000),
+    session: z.number().int(),
+    audio: z.instanceof(ArrayBuffer).refine((a) => a.byteLength >= 44 && a.byteLength <= 19200044),
+  }),
+  'studio.live': z.object({
+    seconds: z.number().min(0).max(601),
+    session: z.number().int(),
+    audio: z.instanceof(ArrayBuffer).refine((a) => a.byteLength <= 500000),
+  }),
+  'studio.meeting': z.object({
+    translate: z.boolean().optional(),
+    audio: z.instanceof(ArrayBuffer).refine((a) => a.byteLength <= 1500000),
+  }),
+  'studio.records': z.object({
+    action: z.enum(['list', 'save', 'delete']),
+    id: z.string().max(80).optional(),
+    title: z.string().trim().max(100).optional(),
+    text: z.string().max(200000).optional(),
+  }),
+  'studio.memory': z.object({
+    remove: z.number().int().min(0).optional(),
+    value: z.string().trim().min(1).max(300).optional(),
+    previous: z.string().max(300).optional(),
+  }),
+  'studio.vision': z.object({
+    task: z.string().max(300),
+    images: z
+      .array(
+        z
+          .string()
+          .max(3500000)
+          .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/),
+      )
+      .max(2)
+      .default([]),
+  }),
+  'studio.focus': z.object({ minutes: z.number().int().min(0).max(120) }),
+  'studio.export': z.object({ text: z.string().max(300000) }),
+  'studio.sample': z.object({
+    audio: z.instanceof(ArrayBuffer).refine((a) => a.byteLength >= 3244 && a.byteLength <= 500000),
+    model: z.enum(['tiny', 'base', 'small', 'medium']),
+    device: z.enum(['auto', 'cpu']),
+    language: z.enum(['en', 'hi', 'auto']),
+  }),
+  'studio.revise': z.object({
+    text: z.string().trim().min(1).max(12000),
+    request: z.string().trim().min(1).max(600),
+  }),
+  'studio.hardware': z.object({}),
   init: z.object({}),
   'settings.save': settingsSchema,
   'assistant.ask': z
     .object({ mode: z.enum(['chat', 'actions']), text: z.string().trim().min(1).max(12000) })
     .strict(),
   'assistant.clear': z.object({}),
-  'assistant.listen': z.object({ audio: z.instanceof(ArrayBuffer).refine((b) => b.byteLength <= 420000) }),
+  'support.contact': contactSchema,
+  'support.payment': z.object({ amount: z.number().int().min(1).max(999999) }),
+  'studio.search': z.object({ query: z.string().trim().min(1).max(300) }),
+  'studio.read': z.object({ text: z.string().trim().min(1).max(3000) }),
+  'assistant.endConversation': z.object({}),
+  'assistant.listen': z.object({
+    conversation: z.boolean().optional(),
+    interrupt: z.boolean().optional(),
+    audio: z.instanceof(ArrayBuffer).refine((b) => b.byteLength <= 420000),
+  }),
   'assistant.apps': z.object({}),
   'updates.check': z.object({}),
   'assistant.draft': draftSchema,
   'assistant.token': z.object({ key: z.string().trim().max(4096) }).strict(),
   'assistant.hasToken': z.object({}),
   'assistant.send': draftSchema,
+  'assistant.cancel': z.object({}),
   'assistant.stop': z.object({}),
   'assistant.reminders': z.object({}),
   'assistant.remove': z.object({ id: z.string().uuid() }),
@@ -304,7 +396,11 @@ export const operations = {
   'record.toggle': z.object({}),
   'byte.get': z.object({}),
   'byte.set': z
-    .object({ visible: z.boolean(), size: z.union([z.literal(96), z.literal(128), z.literal(176)]) })
+    .object({
+      visible: z.boolean(),
+      size: z.union([z.literal(96), z.literal(128), z.literal(176)]),
+      companion: z.enum(companions).optional(),
+    })
     .strict(),
   'byte.move': z
     .object({ dx: z.number().int().min(-20000).max(20000), dy: z.number().int().min(-20000).max(20000) })
@@ -312,24 +408,26 @@ export const operations = {
   'byte.menu': z.object({}),
   'byte.ready': z.object({}),
   'record.press': z.object({}),
-  'record.release': z.object({}),
+  'record.release': z.object({ session: z.number().int().positive() }),
   'overlay.dismiss': z.object({}),
   'record.started': z.object({ session: z.number() }),
   'record.error': z.object({ message: z.string().max(300), session: z.number() }),
+  'record.endCapture': z.object({ session: z.number().int(), disconnected: z.boolean() }),
   'record.cancel': z.object({}),
   'record.retry': z.object({}),
   'record.discard': z.object({}),
   'record.level': z.object({
     session: z.number().int(),
     level: z.number().min(0).max(1),
-    duration: z.number().min(0).max(181),
+    duration: z.number().min(0).max(601),
   }),
   'dictation.process': z.object({
     audio: z.instanceof(ArrayBuffer).refine((b) => b.byteLength <= 24_000_000),
-    duration: z.number().min(0).max(181),
+    duration: z.number().min(0).max(601),
     session: z.number(),
   }),
   'history.list': z.object({}),
+  'history.revisions': z.object({ id: z.string().max(100) }),
   'history.edit': z.object({ id: z.string().max(100), text: z.string().max(100000) }),
   'history.delete': z.object({ id: z.string().max(100).optional() }),
   'vocabulary.list': z.object({}),

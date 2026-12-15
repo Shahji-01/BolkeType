@@ -1,0 +1,74 @@
+.quick-setup {
+  display: grid;
+  gap: 15px;
+  justify-items: start;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(16px, 2.2vw, 28px);
+  min-width: 0;
+}
+.quick-setup h2,
+.quick-setup p,
+.quick-setup dl,
+.quick-setup dd {
+  margin: 0;
+}
+.quick-setup p,
+.quick-setup small,
+.quick-setup dt {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.quick-setup dl {
+  width: 100%;
+  font-size: 13px;
+}
+.quick-setup dl div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: baseline;
+}
+.quick-setup dd {
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.quick-setup small {
+  font-size: 12px;
+}
+.input-routes {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.input-routes button {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 12px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.input-routes button:hover {
+  border-color: #6286fa;
+}
+.input-routes button[aria-pressed='true'] {
+  background: #3055ce;
+  color: white;
+  border-color: #426af3;
+}
+.input-routes button[aria-pressed='true']::before {
+  content: '✓ ';
+  font-weight: bold;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick-setup *,
+  .input-routes * {
+    transition: none;
+  }
+}

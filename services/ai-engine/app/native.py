@@ -71,7 +71,7 @@ def clipboard_sequence() -> int:
     return int(ctypes.windll.user32.GetClipboardSequenceNumber()) if sys.platform == 'win32' else 0
 
 
-def foreground() -> dict[str, int | bool]:
+def foreground(rules=None, caret=False) -> dict[str, int | bool | str]:
     if sys.platform != 'win32':
         return {'handle': 0, 'pid': 0}
     user = ctypes.windll.user32
@@ -82,10 +82,47 @@ def foreground() -> dict[str, int | bool]:
     window_class = ctypes.create_unicode_buffer(256)
     user.GetClassNameW(wintypes.HWND(hwnd), window_class, len(window_class))
     terminal = window_class.value in {'ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'mintty', 'VirtualConsoleClass'}
-    return {'handle': int(hwnd or 0), 'pid': pid.value, 'terminal': terminal}
+    executable = ''
+    if pid.value:
+        kernel = ctypes.windll.kernel32
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        proc = kernel.OpenProcess(0x1000, False, pid.value)
+        if proc:
+            try:
+                buf = ctypes.create_unicode_buffer(1024)
+                size = wintypes.DWORD(len(buf))
+                if kernel.QueryFullProcessImageNameW(wintypes.HANDLE(proc), 0, buf, ctypes.byref(size)):
+                    executable = buf.value.lower().split('\\')[-1]
+            finally:
+                kernel.CloseHandle(wintypes.HANDLE(proc))
+    result = {'handle': int(hwnd or 0), 'pid': pid.value, 'terminal': terminal, 'executable': executable}
+    if rules and executable in ('chrome.exe', 'msedge.exe', 'brave.exe', 'firefox.exe', 'vivaldi.exe'):
+        title = ctypes.create_unicode_buffer(512)
+        user.GetWindowTextW(wintypes.HWND(hwnd), title, len(title))
+        result['site'] = next((r for r in rules[:40] if isinstance(r, str) and r.strip()
+                               and r.casefold() in title.value.casefold()), '')
+    if hwnd and not terminal:
+        class InputInfo(ctypes.Structure):
+            _fields_ = [('size', wintypes.DWORD), ('flags', wintypes.DWORD),
+                        ('windows', wintypes.HWND * 6), ('rect', wintypes.RECT)]
+        info = InputInfo()
+        info.size = ctypes.sizeof(info)
+        valid = user.GetGUIThreadInfo(0, ctypes.byref(info))
+        if valid and info.windows[1]:
+            focus = wintypes.HWND(info.windows[1])
+            result['focus'] = int(info.windows[1])
+            field = ctypes.create_unicode_buffer(128)
+            user.GetClassNameW(focus, field, len(field))
+            if field.value.lower().startswith(('edit', 'richedit')):
+                result['password'] = bool(user.GetWindowLongW(focus, -16) & 0x20)
+        if caret and valid and info.windows[5]:
+            point = wintypes.POINT(info.rect.left, info.rect.bottom)
+            if user.ClientToScreen(wintypes.HWND(info.windows[5]), ctypes.byref(point)):
+                result.update(caretX=point.x, caretY=point.y)
+    return result
 
 
-def paste(handle: int, expected_pid: int, sequence: int | None = None, text: str | None = None) -> dict[str, bool]:
+def paste(handle: int, expected_pid: int, sequence: int | None = None, text: str | None = None, restore: bool = False, erase: bool = False, focus: int | None = None) -> dict[str, bool]:
     if sys.platform != 'win32' or not handle:
         return {'inserted': False}
     user = ctypes.windll.user32
@@ -96,10 +133,11 @@ def paste(handle: int, expected_pid: int, sequence: int | None = None, text: str
     user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     if pid.value != expected_pid:
         return {'inserted': False}
-    if user.IsIconic(hwnd):
-        user.ShowWindow(hwnd, 9)
-    user.SetForegroundWindow(hwnd)
-    time.sleep(0.15)
+    if restore and not erase and foreground()['handle'] != handle:
+        if user.IsIconic(hwnd):
+            user.ShowWindow(hwnd, 9)
+        user.SetForegroundWindow(hwnd)
+        time.sleep(0.08)
     if foreground()['handle'] != handle:
         return {'inserted': False}
     # Wait for the user to release shortcut modifiers; do not release their keys.
@@ -126,7 +164,9 @@ def paste(handle: int, expected_pid: int, sequence: int | None = None, text: str
     class Input(ctypes.Structure):
         _fields_ = [('type', wintypes.DWORD), ('u', Union)]
 
-    if text is not None:
+    if erase:
+        events = (Input * 2)(*[Input(1, Union(ki=Key(8, 0, flags, 0, 0))) for flags in (0, 2)])
+    elif text is not None:
         # KEYEVENTF_UNICODE uses UTF-16 code units, including surrogate pairs.
         if not text or len(text) > 2000 or any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
             return {'inserted': False}
@@ -138,7 +178,9 @@ def paste(handle: int, expected_pid: int, sequence: int | None = None, text: str
                               for vk, flags in ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2))])
     if sequence is not None and clipboard_sequence() != sequence:
         return {'inserted': False}
-    if foreground()['handle'] != handle:
+    current = foreground()
+    if (current['handle'] != handle or current.get('password') or current.get('terminal')
+            or (focus and current.get('focus') != focus)):
         return {'inserted': False}
     count = user.SendInput(len(events), events, ctypes.sizeof(Input))
     return {'inserted': count == len(events)}

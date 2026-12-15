@@ -1,0 +1,339 @@
+.sitebar,
+.sitefoot {
+  font:
+    500 14px/1.5 Inter,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.024em;
+}
+.sitebar a,
+.sitefoot a {
+  font-weight: inherit;
+  text-decoration: none;
+  color: inherit;
+}
+.sitebar {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: 100%;
+  max-width: 1120px;
+  margin: auto;
+  color: #fff;
+  min-height: 82px;
+}
+.policy-bar {
+  padding-inline: 5%;
+  background: linear-gradient(115deg, #101027, #17164c);
+}
+.sitebar .wordmark,
+.sitefoot .wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  letter-spacing: -0.05em;
+  font-weight: 700;
+  white-space: nowrap;
+  width: fit-content;
+}
+.wordmark img {
+  border-radius: 9px;
+  box-shadow: 0 5px 20px #375dff33;
+}
+.sitebar nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2vw, 32px);
+  color: #d2d5ef;
+}
+.sitebar nav a {
+  padding: 12px 0;
+  position: relative;
+}
+.sitebar nav a:is(:hover, :focus-visible, [aria-current]) {
+  color: white;
+}
+.sitebar nav a::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  inset-inline: 28%;
+  height: 2px;
+  border-radius: 2px;
+  background: #97acff;
+  box-shadow: 0 0 9px #6484ff;
+  transform: scaleX(0);
+}
+.sitebar nav a:is(:hover, :focus-visible, [aria-current])::after {
+  transform: scaleX(1);
+}
+.sitebar .get-app {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 10px;
+  border-radius: 40px;
+  padding: 10px 17px;
+  font-weight: 600;
+  font-size: 13px;
+  background: linear-gradient(#ffffff1f, #ffffff0a);
+  border: 1px solid #ffffff33;
+  box-shadow: inset 0 1px #ffffff15;
+  white-space: nowrap;
+}
+.sitebar .get-app:hover {
+  background: #ffffff24;
+}
+.get-app svg {
+  height: 16px;
+  width: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sitebar .menu {
+  display: none;
+}
+.sitebar :focus-visible,
+.sitefoot :focus-visible {
+  outline: 2px solid #849dff;
+  outline-offset: 4px;
+}
+.sitefoot {
+  background: linear-gradient(180deg, #f8f9ff, #fff 86%);
+  border-top: 1px solid #e2e6f4;
+  color: #545a74;
+  padding: 58px 5% 30px;
+  text-align: left;
+}
+.directory,
+.footline {
+  max-width: 1120px;
+  margin: auto;
+  display: grid;
+  gap: 30px;
+}
+.directory {
+  grid-template-columns: 1.75fr 1fr 1fr 1fr;
+}
+.directory > div {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 7px;
+}
+.directory strong {
+  font-size: 14px;
+  letter-spacing: -0.025em;
+  color: #191c34;
+  margin-bottom: 9px;
+  font-weight: 670;
+}
+.directory a {
+  padding-block: 4px;
+}
+.sitefoot .wordmark {
+  color: #181a31;
+  padding: 0;
+}
+.signature p {
+  margin: 8px 0 12px;
+  line-height: 1.7;
+  font-size: 14px;
+  font-weight: 450;
+  color: #5b6178;
+}
+.soundmark {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+}
+.soundmark i {
+  width: 3px;
+  border-radius: 5px;
+  background: linear-gradient(#9daafa, #4361ed);
+}
+.footline {
+  border-top: 1px solid #e0e4f0;
+  margin-top: 42px;
+  padding-top: 24px;
+  grid-template-columns: 1fr auto auto auto;
+  font-size: 13px;
+  align-items: center;
+}
+.sitefoot a:is(:hover, :focus-visible, [aria-current]) {
+  color: #274ddd;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sitebar nav a::after,
+  .sitebar .menu span,
+  .sitefoot a {
+    transition:
+      transform 0.2s ease,
+      color 0.2s ease;
+  }
+  .signature:hover i {
+    animation: voice-tick 0.7s ease infinite alternate;
+  }
+  .signature i:nth-child(3n) {
+    animation-delay: -0.3s;
+  }
+  .signature i:nth-child(even) {
+    animation-delay: -0.6s;
+  }
+  @keyframes voice-tick {
+    to {
+      transform: scaleY(0.36);
+    }
+  }
+}
+@media (max-width: 1020px) {
+  .sitebar {
+    min-height: 72px;
+    grid-template-columns: 1fr auto auto;
+    gap: 9px;
+  }
+  .sitebar .menu {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    align-content: center;
+    justify-content: center;
+    gap: 6px;
+    background: none;
+    cursor: pointer;
+    border: 0;
+    color: white;
+    padding: 0;
+    border-radius: 12px;
+  }
+  .sitebar .menu span {
+    width: 18px;
+    height: 2px;
+    border-radius: 8px;
+    background: currentColor;
+  }
+  .sitebar .menu[aria-expanded='true'] span:first-child {
+    transform: translateY(4px) rotate(45deg);
+  }
+  .sitebar .menu[aria-expanded='true'] span:last-child {
+    transform: translateY(-4px) rotate(-45deg);
+  }
+  .sitebar nav {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: calc(100% - 4px);
+    width: min(100%, 340px);
+    border: 1px solid #ffffff26;
+    border-radius: 20px;
+    padding: 10px;
+    text-align: left;
+    background: linear-gradient(140deg, #212249, #10112c);
+    box-shadow: 0 22px 44px #06082166;
+    max-height: calc(100dvh - 85px);
+    overflow: auto;
+  }
+  .sitebar nav.open {
+    display: grid;
+    gap: 2px;
+  }
+  .sitebar nav a {
+    display: flex;
+    justify-content: space-between;
+    border-radius: 11px;
+    padding: 13px 16px;
+  }
+  .sitebar nav a:is(:hover, :focus-visible, [aria-current]) {
+    background: #ffffff12;
+  }
+  .sitebar nav a::after {
+    content: '›';
+    position: static;
+    transform: none !important;
+    background: none;
+    box-shadow: none;
+    color: #a8b7ff;
+  }
+}
+@media (max-width: 790px) {
+  .directory {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .signature {
+    grid-column: 1/-1;
+    position: relative;
+  }
+  .soundmark {
+    position: absolute;
+    right: 0;
+    top: 0;
+  }
+}
+@media (max-width: 570px) {
+  .sitebar .wordmark {
+    font-size: 16px;
+    gap: 7px;
+  }
+  .sitebar .wordmark img {
+    width: 28px;
+    height: 28px;
+  }
+  .sitebar .get-app {
+    font-size: 12px;
+    padding: 9px 12px;
+    gap: 6px;
+  }
+  .sitebar {
+    gap: 3px;
+  }
+  .sitefoot {
+    padding: 38px 6% 24px;
+  }
+  .directory {
+    grid-template-columns: 1fr 1fr;
+    gap: 28px 14px;
+  }
+  .directory > div:last-child {
+    grid-column: 1/-1;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 14px;
+  }
+  .directory > div:last-child strong {
+    grid-column: 1/-1;
+  }
+  .directory a {
+    padding-block: 6px;
+  }
+  .footline {
+    grid-template-columns: auto auto 1fr;
+    gap: 15px;
+    margin-top: 26px;
+  }
+  .footline span {
+    grid-column: 1/-1;
+  }
+  .footline a:last-child {
+    justify-self: end;
+  }
+}
+@media (max-width: 365px) {
+  .get-app svg {
+    display: none;
+  }
+  .sitebar .wordmark {
+    font-size: 15px;
+  }
+  .sitebar .get-app {
+    padding: 9px;
+  }
+  .sitefoot {
+    font-size: 13px;
+  }
+}

@@ -35,7 +35,14 @@ coverage/
 *.ogg
 docs/MASTER_BRIEF.md
 
+# BolKe Atlas — private explorer and backups
+/.local/project-explorer/
+/.local/BolKe-Atlas*.zip
+/project-explorer/
+/BolKe-Atlas*.zip
+
 # Local tooling, models and build outputs
+/project-showcase-video/
 .codex/
 .idea/
 .vscode/

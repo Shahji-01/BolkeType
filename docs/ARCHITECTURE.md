@@ -1,4 +1,4 @@
-# GupShup Likho architecture
+# BolKe Type architecture
 
 Electron owns windows, shortcuts, the tray, the OS-backed key vault and clipboard. A sandboxed React renderer captures microphone audio and presents the application. A private Python child process owns SQLite and local Whisper inference. Cloud requests run in Electron so credentials never cross the local service boundary.
 

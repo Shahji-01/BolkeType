@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import type { State, BytePreferences } from '../../../packages/shared/contracts';
+import './companions.css';
+import {
+  companions,
+  type Companion,
+  type State,
+  type BytePreferences,
+} from '../../../packages/shared/contracts';
 import { byteMotion } from './byteMotion';
 import './byte.css';
 type Reaction = 'rest' | 'curious' | 'wink' | 'heart' | 'carried' | 'landed';
 
 type Mood = 'idle' | 'listening' | 'thinking' | 'done' | 'retry' | 'sleeping';
 const shapes = {
+  led: ['111', '111', '111', '111', '111', '111', '111'],
   heart: ['0110110', '1111111', '1111111', '0111110', '0011100', '0001000'],
   wide: ['01110', '11011', '10001', '11011', '01110'],
   happy: ['0011100', '0100010', '1000001'],
@@ -66,10 +73,12 @@ export function ByteArt({
   mood,
   level = 0,
   reaction = 'rest',
+  companion = 'Byte',
 }: {
   mood: Mood;
   level?: number;
   reaction?: Reaction;
+  companion?: Companion;
 }) {
   const playful = mood === 'idle' ? reaction : 'rest';
   const eye =
@@ -91,21 +100,37 @@ export function ByteArt({
                     ? 'sad'
                     : 'happy';
   return (
-    <div className={'byte-art ' + mood} data-mood={mood} data-reaction={playful}>
-      <img src="./byte.png" alt="" draggable={false} />
+    <div data-model={companion} className={'byte-art ' + mood} data-mood={mood} data-reaction={playful}>
+      <img src={'./' + companion.toLowerCase() + '.png'} alt="" draggable={false} />
       <span className="byte-glass" />
-      <svg viewBox="0 0 32 27" aria-hidden="true">
+      <svg
+        preserveAspectRatio={companion === 'Byte' ? 'xMidYMid meet' : 'none'}
+        viewBox="0 0 32 27"
+        aria-hidden="true"
+      >
         <g className="byte-gaze">
           <g className="eyes" fill={playful === 'heart' ? '#ff90ad' : undefined}>
-            <Pixel name={eye} x={8} y={12} />
             <Pixel
-              name={playful === 'wink' ? 'happy' : mood === 'thinking' ? 'open' : eye}
+              name={companion !== 'Byte' && mood === 'idle' && playful === 'rest' ? 'led' : eye}
+              x={8}
+              y={12}
+            />
+            <Pixel
+              name={
+                companion === 'Switch' && mood === 'idle' && playful === 'rest'
+                  ? 'led'
+                  : playful === 'wink'
+                    ? 'happy'
+                    : mood === 'thinking'
+                      ? 'open'
+                      : eye
+              }
               x={24}
               y={12}
               flip
             />
           </g>
-          {mood === 'idle' && (
+          {mood === 'idle' && (companion === 'Byte' || playful !== 'rest') && (
             <Pixel
               name={
                 playful === 'carried'
@@ -195,8 +220,11 @@ const badges: Partial<Record<State, string>> = {
   FAILED: 'Failed',
 };
 export function Byte() {
+  const [companion, pick] = useState<Companion>('Byte');
+  const [look, wear] = useState({ skin: 'Classic', accessory: 'Auto', motion: true });
   const [speaking, setSpeaking] = useState(false);
   const [badge, setBadge] = useState('');
+  const [milestone, cheer] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [mood, setMood] = useState<Mood>('idle');
   const [level, setLevel] = useState(0);
@@ -246,8 +274,40 @@ export function Byte() {
     const animator = byteMotion(control.current!);
     motion.current = animator;
     const release = () => end();
+    const root = control.current!;
+    let mouth: ReturnType<typeof setInterval> | undefined;
+    let successes = 0;
+    const idleMotion = setInterval(() => {
+      if (
+        document.hidden ||
+        root.dataset.motion === 'false' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        gesture.current ||
+        inside.current ||
+        !root.querySelector('.idle')
+      )
+        return;
+      cue(Math.random() < 0.5 ? 'wink' : 'curious', 800);
+    }, 16500);
     const off = window.gupshup.subscribe((e) => {
-      if (e.type === 'assistant.speaking') setSpeaking(e.active);
+      if (e.type === 'studio.look') wear(e);
+      if (e.type === 'byte.preferences') pick(e.value.companion ?? 'Byte');
+      if (e.type === 'assistant.speaking') {
+        setSpeaking(e.active);
+        clearInterval(mouth);
+        delete root.dataset.sync;
+        const frames = e.levels;
+        if (e.active && frames?.length && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          root.dataset.sync = 'true';
+          const start = performance.now();
+          mouth = setInterval(() => {
+            const index = Math.floor((performance.now() - start) / 50);
+            const level = frames[index] ?? 0;
+            root.style.setProperty('--jaw', String(0.22 + 1.3 * level));
+            if (index >= frames.length) clearInterval(mouth);
+          }, 40);
+        }
+      }
       if (e.type === 'assistant.reaction') {
         setMood('idle');
         cue(e.mood, 1700);
@@ -258,6 +318,8 @@ export function Byte() {
       }
       if (e.type !== 'byte.state') return;
       state.current = e.state;
+      if (e.state === 'COMPLETED' && !e.review) successes++;
+      cheer(e.state === 'COMPLETED' && !e.review && successes % 5 === 0);
       setBadge(e.state === 'COMPLETED' && e.review ? 'Review' : (badges[e.state] ?? ''));
       if (e.state === 'RECORDING') setSeconds(0);
       if (gesture.current?.phase !== 'drag') {
@@ -288,6 +350,8 @@ export function Byte() {
     return () => {
       off();
       end();
+      clearInterval(mouth);
+      clearInterval(idleMotion);
       animator.dispose();
       clearTimeout(reactionTimer.current);
       clearTimeout(rest.current);
@@ -298,8 +362,12 @@ export function Byte() {
     <button
       ref={control}
       className="byte-control"
+      data-skin={look.skin}
+      data-motion={look.motion}
       data-carried={reaction === 'carried'}
-      aria-label={'Byte, ' + mood}
+      data-companion={companion}
+      data-recording={mood === 'listening'}
+      aria-label={companion + ', ' + mood}
       aria-description="Hold to talk · Drag to move · Double-click to open · Right-click for options"
       onPointerEnter={(e) => {
         inside.current = true;
@@ -368,25 +436,91 @@ export function Byte() {
       }}
     >
       <span className="byte-shadow" />
-      <span className="byte-rig" data-speaking={speaking}>
-        <ByteArt mood={speaking ? 'done' : mood} level={level} reaction={reaction} />
+      <span
+        className="byte-sparks"
+        aria-hidden="true"
+        data-party={mood === 'done' || reaction === 'heart' || reaction === 'landed'}
+      >
+        <i>✦</i>
+        <i>✧</i>
+        <i>✦</i>
       </span>
-      {!speaking && (badge || mood === 'listening') && (
-        <span className={'byte-badge ' + mood}>
-          {mood === 'listening' ? (
-            <>
-              ● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-            </>
-          ) : (
-            badge
+      <span className="byte-rig" data-speaking={speaking}>
+        {mood === 'listening' && (
+          <span
+            className="byte-halo"
+            aria-hidden="true"
+            style={{
+              opacity: 0.3 + level * 0.65,
+              transform: 'scale(' + (look.motion ? 0.92 + level * 0.17 : 1) + ')',
+            }}
+          />
+        )}
+        {milestone && mood === 'done' && !speaking && (
+          <span className="byte-stars" aria-hidden="true">
+            ✦ ✧ ✦
+          </span>
+        )}
+        <ByteArt companion={companion} mood={speaking ? 'done' : mood} level={level} reaction={reaction} />
+        <svg className="byte-wear" viewBox="0 0 100 100" aria-hidden="true">
+          {mood === 'sleeping' && (
+            <g className="byte-dock">
+              <ellipse cx="50" cy="92" rx="29" ry="5" fill="#24325d" stroke="#93bfff" />
+              <path d="M41 93h18" stroke="#69fff0" strokeWidth="2.2" strokeLinecap="round" />
+            </g>
           )}
-        </span>
+          {look.accessory === 'Glasses' && (
+            <g stroke="#182845" strokeWidth="2.6" fill="#54b8ff18">
+              <rect x="29" y="38" rx="5" width="19" height="13" />
+              <rect x="52" y="38" rx="5" width="19" height="13" />
+              <path d="M48 42h4" />
+            </g>
+          )}
+          {(look.accessory === 'Headphones' || (look.accessory === 'Auto' && mood === 'listening')) && (
+            <g stroke="#152247" strokeWidth="3" fill="#72dbff">
+              <path d="M16 44C10 2 90 2 84 44" fill="none" />
+              <rect x="12" y="36" width="10" height="20" rx="5" />
+              <rect x="78" y="36" width="10" height="20" rx="5" />
+            </g>
+          )}
+          {(look.accessory === 'Laptop' || (look.accessory === 'Auto' && mood === 'thinking')) && (
+            <g className="byte-typing" fill="#344b83" stroke="#a1d9ff" strokeWidth="1.5">
+              <rect x="33" y="65" width="34" height="20" rx="3" />
+              <path d="M29 86h42M45 72l4 3-4 3m6 0h5" fill="none" />
+            </g>
+          )}
+        </svg>
+      </span>
+      {mood === 'listening' && companion !== 'Byte' && !speaking ? (
+        <div className="companion-meter" aria-label={'Recording ' + Math.floor(seconds) + ' seconds'}>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <rect x="7" y="2" width="6" height="10" rx="3" />
+            <path d="M4 9a6 6 0 0 0 12 0M10 15v3m-3 0h6" />
+          </svg>
+          {[2, 5, 10, 6, 12, 20, 10, 17, 8, 13, 6, 4, 2].map((h, i) => (
+            <b key={i} style={{ height: 12 + Math.sqrt(level) * h * 4 + '%' }} />
+          ))}
+        </div>
+      ) : (
+        !speaking &&
+        (badge || mood === 'listening') && (
+          <span className={'byte-badge ' + mood}>
+            {mood === 'listening' ? (
+              <>
+                ● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+              </>
+            ) : (
+              badge
+            )}
+          </span>
+        )
       )}
     </button>
   );
 }
 
 export function ByteSettings() {
+  const [hover, peek] = useState<Companion>();
   const [prefs, set] = useState<BytePreferences>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -403,35 +537,51 @@ export function ByteSettings() {
     void window.gupshup.request('byte.set', { ...prefs, ...change }).catch((e) => setError(e.message));
   }
   return (
-    <div className="byte-settings">
-      <div className="byte-preview">
-        <ByteArt mood="idle" />
-      </div>
-      <div>
-        <strong>Byte companion</strong>
-        <small>
-          Byte replaces the floating panel. Hold to talk, right-click for actions or double-click to review.
-          Changes apply immediately.
-        </small>
-        <div className="row">
-          <button disabled={!prefs} className="button" onClick={() => save({ visible: !prefs?.visible })}>
-            {prefs?.visible ? 'Hide Byte' : 'Show Byte'}
-          </button>
-          <select
-            aria-label="Byte size"
-            value={prefs?.size ?? 128}
+    <section className="companion-picker">
+      <strong>Desktop companion</strong>
+      <div role="group" aria-label="Choose a companion">
+        {companions.map((name) => (
+          <button
+            type="button"
+            aria-label={name}
+            key={name}
             disabled={!prefs}
-            onChange={(e) => save({ size: Number(e.target.value) })}
+            aria-pressed={(prefs?.companion ?? 'Byte') === name}
+            onMouseEnter={() => peek(name)}
+            onMouseLeave={() => peek(undefined)}
+            onClick={() => save({ companion: name })}
           >
-            {[96, 128, 176].map((n) => (
-              <option key={n} value={n}>
-                {n} px
-              </option>
-            ))}
-          </select>
-        </div>
-        {error && <small>{error}</small>}
+            <ByteArt mood="idle" companion={name} reaction={hover === name ? 'heart' : 'rest'} />
+            <span>{name}</span>
+          </button>
+        ))}
       </div>
-    </div>
+      <div className="byte-settings">
+        <div>
+          <small>
+            Your companion replaces the floating panel. Hold to talk, right-click for actions or double-click
+            to review. Changes apply immediately.
+          </small>
+          <div className="row">
+            <button disabled={!prefs} className="button" onClick={() => save({ visible: !prefs?.visible })}>
+              {(prefs?.visible ? 'Hide ' : 'Show ') + (prefs?.companion ?? 'Byte')}
+            </button>
+            <select
+              aria-label={(prefs?.companion ?? 'Byte') + ' size'}
+              value={prefs?.size ?? 128}
+              disabled={!prefs}
+              onChange={(e) => save({ size: Number(e.target.value) })}
+            >
+              {[96, 128, 176].map((n) => (
+                <option key={n} value={n}>
+                  {n} px
+                </option>
+              ))}
+            </select>
+          </div>
+          {error && <small>{error}</small>}
+        </div>
+      </div>
+    </section>
   );
 }
