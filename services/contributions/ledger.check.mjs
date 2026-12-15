@@ -100,6 +100,18 @@ test('Approval requires payer match, capture, INR, minimum, valid alias and expl
     await assert.rejects(fixture({ ...payer, ...delta }).store.approve(approval));
   await assert.rejects(fixture({ ...payer, amount: 7100 }).store.approve({ ...approval, rupees: 71 }));
 });
+test('Dashboard merchant IDs match only the corresponding signed acc_ account', async () => {
+  const { store, count } = fixture();
+  const bare = { ...env, RAZORPAY_ACCOUNT_ID: ' example ' };
+  for (const account of ['acc_other', 'acc_Example', 'example', 'acc_acc_example']) {
+    assert.equal(await webhook(event('payment.captured', account), bare, store), 403);
+  }
+  assert.equal(count(), 0);
+  assert.equal(await webhook(event(), bare, store), 204);
+  assert.equal(await webhook(event(), env, store), 204);
+  assert.equal(count(), 1);
+});
+
 test('Webhook requires signature, merchant and independent confirmation', async () => {
   const { store, count } = fixture();
   assert.equal(await webhook(event(), { ...env, RAZORPAY_WEBHOOK_SECRET: 'different' }, store), 401);

@@ -32,7 +32,7 @@ test('Pages Worker verifies signed fixtures and manages the public wall in local
         RAZORPAY_WEBHOOK_SECRET: secret,
       },
       outboundService: async (request) => {
-        assert.equal(request.url, 'https://api.razorpay.com/v1/payments/pay_example');
+        assert.equal(request.url, 'https://api.razorpay.com/v1/payments/' + payment.id);
         return Response.json(payment);
       },
     }),
@@ -59,6 +59,17 @@ test('Pages Worker verifies signed fixtures and manages the public wall in local
       assert.equal(response.status, 200);
       return response.json();
     };
+    // A ₹1 custom contribution is a valid capture even though it earns no public credit.
+    const sponsor = { id: payment.id, amount: payment.amount };
+    Object.assign(payment, { id: 'pay_oneRupee', amount: 100 });
+    for (let i = 0; i < 2; i++) assert.equal((await send('payment.captured')).status, 204);
+    assert.equal(await store.status(payment.id), 'Verified capture in INR 1.00');
+    assert.equal(
+      await db.prepare('SELECT count(*) FROM contributions WHERE amount=100').first('count(*)'),
+      1,
+    );
+    assert.deepEqual(await wall(), []);
+    Object.assign(payment, sponsor);
     assert.equal((await send('payment.captured')).status, 204);
     assert.match(await store.status(payment.id), /1111/);
     assert.deepEqual(await wall(), []);

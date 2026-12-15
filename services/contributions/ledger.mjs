@@ -148,7 +148,10 @@ export async function webhook(request, env, payments) {
   const signature = Uint8Array.from(sig.match(/../g), (byte) => parseInt(byte, 16));
   if (!(await subtle.verify('HMAC', signer, signature, raw))) return 401;
   const { account_id, event, payload } = JSON.parse(new globalThis.TextDecoder().decode(raw));
-  if (account_id !== env.RAZORPAY_ACCOUNT_ID) return 403;
+  // The dashboard may show a bare merchant ID. Webhooks use the acc_ form.
+  const configured = env.RAZORPAY_ACCOUNT_ID.trim();
+  const expected = configured.startsWith('acc_') ? configured : 'acc_' + configured;
+  if (!/^acc_[A-Za-z0-9]+$/.test(expected) || account_id !== expected) return 403;
   const p = payload?.payment?.entity;
   if (event === 'payment.captured') {
     if (!idPattern.test(p?.id) || p.currency !== 'INR') return 204;

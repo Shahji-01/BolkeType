@@ -13,7 +13,7 @@ Hosted payments work independently. Until verification is confirmed, check Trans
 
 | Variable | Source |
 | --- | --- |
-| RAZORPAY_ACCOUNT_ID | Live merchant ID matching webhook account_id |
+| RAZORPAY_ACCOUNT_ID | Use the exact case-sensitive live webhook account_id including its acc_ prefix. The Worker also accepts the same bare merchant ID in this setting. |
 | RAZORPAY_KEY_ID | Live Razorpay API key ID |
 | RAZORPAY_KEY_SECRET | Matching live key secret |
 | RAZORPAY_WEBHOOK_SECRET | Independent random secret shared only with the Razorpay webhook |
