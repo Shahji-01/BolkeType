@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { publicSupport } from '../../../../scripts/public-support.mjs';
 import {
   amount,
   gifts,
@@ -7,6 +8,40 @@ import {
   paymentTarget,
   sponsorDraft,
 } from '../../../../packages/shared/support';
+it('routes fixed and flexible contributions to the same public pages in both builds', () => {
+  const env = {
+    SITE_SUPPORT_EMAIL: 'contact@example.org',
+    SITE_RAZORPAY_PAGE: 'https://rzp.io/rzp/flexible',
+    SITE_RAZORPAY_71: 'https://pages.razorpay.com/pl_example/view',
+    PRIVATE_SETTING: 'never ship',
+  };
+  const config = publicSupport(env);
+  expect(publicSupport(env, true)).toEqual(config);
+  expect(JSON.stringify(config)).not.toContain('never ship');
+  const cfg = { upi: '', payee: '', email: '', paymentPage: '', ...config };
+  expect(paymentTarget(71, cfg)).toEqual({
+    kind: 'web',
+    razorpay: true,
+    fixed: true,
+    url: env.SITE_RAZORPAY_71,
+  });
+  for (const n of [299, 499, 1111, 1729])
+    expect(paymentTarget(n, cfg)).toMatchObject({ fixed: false, url: env.SITE_RAZORPAY_PAGE });
+  expect(paymentTarget(0, cfg)).toBeUndefined();
+});
+it('keeps checkout disabled by default and rejects ambiguous or incomplete Razorpay settings', () => {
+  expect(publicSupport({})).toEqual({});
+  const base = { SITE_SUPPORT_EMAIL: 'contact@example.org', SITE_RAZORPAY_PAGE: 'https://rzp.io/l/preview' };
+  for (const override of [
+    { SITE_SUPPORT_EMAIL: '' },
+    { SITE_CHECKOUT: 'https://example.org' },
+    { SITE_RAZORPAY_299: base.SITE_RAZORPAY_PAGE },
+    { SITE_RAZORPAY_71: 'https://example.org' },
+    { SITE_RAZORPAY_PAGE: 'https://rzp.io.example.org/l/test' },
+    { SITE_RAZORPAY_PAGE: 'https://rzp.io/l/test?name=foo' },
+  ])
+    expect(() => publicSupport({ ...base, ...override })).toThrow();
+});
 it('requires consent and keeps sponsorship requests out of public issues', () => {
   expect(sponsorDraft('Asha', 1110, true)).toBeUndefined();
   expect(sponsorDraft('Asha', 1111, false)).toBeUndefined();

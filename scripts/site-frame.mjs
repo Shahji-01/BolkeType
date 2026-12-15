@@ -11,7 +11,7 @@ const groups = {
     '#demo': 'Try dictation',
     '#why': 'Why BolKe Type?',
     'pocket.html': 'Byte Pocket',
-    'download.html': 'Download',
+    'download.html': 'Download for Windows',
   },
   Resources: {
     'getting-started.html': 'Getting started',
@@ -21,10 +21,12 @@ const groups = {
   },
   Project: { 'about.html': 'About', '#support': 'Support & feedback', '#privacy': 'How privacy works' },
 };
-export function frame(page = 'index.html') {
+export function frame(page, installer) {
   const home = page === 'index.html' ? '' : 'index.html';
   const anchor = (path, label) =>
-    `<a href="${path.startsWith('#') ? home : ''}${path}"${page === path ? ' aria-current="page"' : ''}>${label}</a>`;
+    path === 'download.html'
+      ? `<a download href="${installer}" title="Unsigned preview · Windows x64">${label}</a>`
+      : `<a href="${path.startsWith('#') ? home : ''}${path}"${page === path ? ' aria-current="page"' : ''}>${label}</a>`;
   const links = (items) =>
     Object.entries(items)
       .map(([path, label]) => anchor(path, label))
@@ -32,7 +34,7 @@ export function frame(page = 'index.html') {
   const logo = `<a class="wordmark" href="${home || '#top'}">${brand}</a>`;
   const bar = `<div class="sitebar">${logo}
  <nav id="navigation" aria-label="Main">${links(product)}</nav>
- <a class="get-app" href="download.html">Get the app <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v4h14v-4"/></svg></a>
+ <a class="get-app" download href="${installer}" title="Unsigned preview · Windows x64">Get the app <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v4h14v-4"/></svg></a>
  <button type="button" class="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="navigation"><span></span><span></span></button></div>`;
   const footer = `<footer class="sitefoot"><div class="directory"><div class="signature">${logo}<p>Private voice typing for Windows.<br>English, Hindi and Hinglish.</p><div class="soundmark" aria-hidden="true">${[6, 11, 18, 9, 23, 31, 12, 18, 7, 14, 23, 9, 6, 12, 5].map((h) => '<i style="height:' + h + 'px"></i>').join('')}</div></div>
  ${Object.entries(groups)

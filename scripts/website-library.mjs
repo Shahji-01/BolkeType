@@ -101,6 +101,11 @@ const steps = [
 ];
 const releases = [
   [
+    '0.15.0',
+    'Talk to Byte while you work',
+    'Keep a hands-free conversation going across apps. Use a shortcut or say “end the conversation” to stop. Quiet questions get a boost before transcription.',
+  ],
+  [
     '0.14.0',
     'Two new desk buddies',
     'Choose Switch or Dot alongside Byte. Try live typing in supported Windows editors and teach Smart mode how you spell names.',
@@ -221,6 +226,13 @@ export async function writeLibrary(write, meta, root, version, installer, digest
       `<a class="primary" href="index.html">Back home →</a> &nbsp; <a href="docs.html">Search the docs</a>`,
     ],
   };
+  if (!digest) {
+    info.download = [
+      'Release status', 'Windows beta', 'coming soon.',
+      'The installer and its SHA-256 checksum will appear here once published.',
+      '<section class="installer"><h2>Try dictation now</h2><p>See how BolKe Type formats your words before installing anything.</p><a class="primary" href="index.html#demo">Try the demo →</a></section>',
+    ];
+  }
   for (const [key, [label, headline, accent, desc, body]] of Object.entries(info)) {
     const path = key + '.html',
       title = label + ' · BolKe Type';

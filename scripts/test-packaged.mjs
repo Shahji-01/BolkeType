@@ -2,7 +2,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 const cpu = process.argv.indexOf('--cpu');
 if (cpu !== -1) process.argv.splice(cpu, 1);
-const exe = path.resolve('release/0.14.0', cpu !== -1 ? 'cpu' : '', 'win-unpacked/BolKe Type.exe');
+const exe = path.resolve('release/0.15.0', cpu !== -1 ? 'cpu' : '', 'win-unpacked/BolKe Type.exe');
 if (process.argv.includes('--download-model')) {
   process.env.GUPSHUP_MODEL_TEST = '1';
   process.argv.splice(process.argv.indexOf('--download-model'), 1);

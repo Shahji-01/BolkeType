@@ -1,6 +1,6 @@
 {
   "name": "gupshup-likho",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "type": "module",
   "overrides": {
@@ -11,8 +11,14 @@
   "license": "UNLICENSED",
   "main": "dist-electron/main.cjs",
   "scripts": {
+    "checkout:simulate": "node services/checkout/server.mjs --simulate",
+    "checkout:test": "node --env-file=.local/razorpay.env services/checkout/server.mjs",
+    "checkout:check": "node --test services/checkout/orders.check.mjs",
     "site:build": "node scripts/build-site.mjs",
+    "site:vercel": "node scripts/build-vercel.mjs",
     "site:test": "node scripts/test-site.mjs",
+    "release:check": "node scripts/check-release.mjs",
+    "release:test": "node --test scripts/staging.check.mjs",
     "spec": "openspec",
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",

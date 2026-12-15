@@ -1,11 +1,21 @@
 import * as z from 'zod';
 
 // Public values only. These are bundled with both clients.
-export const destination: { upi: string; payee: string; paymentPage: string; email: string } = {
+type SupportDestination = {
+  checkoutMode?: 'simulation' | 'test';
+  upi: string;
+  payee: string;
+  paymentPage: string;
+  email: string;
+  razorpay?: { custom: string; fixed: Record<number, string> };
+};
+declare const SITE_SUPPORT: Partial<SupportDestination>;
+export const destination: SupportDestination = {
   upi: '',
   payee: '',
   paymentPage: '',
   email: '',
+  ...(typeof SITE_SUPPORT === 'undefined' ? {} : SITE_SUPPORT),
 };
 export const gifts = [
   ['☕', 'Buy Byte a coffee', 71],
@@ -57,8 +67,24 @@ export function contactURL(d: z.infer<typeof contactSchema>, email = destination
     'https://github.com/Shahji-01/GupShup-Liko/issues/new?' + new URLSearchParams({ title, body: message })
   );
 }
-export function paymentTarget(n: number, config = destination) {
+export function checkoutStatus(token: string) {
+  if (!destination.checkoutMode) throw Error('Checkout is off');
+  return 'http://127.0.0.1:48373/' + destination.checkoutMode + '/status?token=' + encodeURIComponent(token);
+}
+export function paymentTarget(n: number, config = destination, token = '') {
   if (!amount(String(n))) return;
+  if (config.checkoutMode) {
+    const url =
+      'http://127.0.0.1:48373/' +
+      config.checkoutMode +
+      '#' +
+      new URLSearchParams({ amount: String(n), token });
+    return { kind: 'web' as const, url, razorpay: true, fixed: true };
+  }
+  if (config.razorpay) {
+    const fixed = config.razorpay.fixed[n];
+    return { kind: 'web' as const, url: fixed || config.razorpay.custom, razorpay: true, fixed: !!fixed };
+  }
   if (config.upi && config.payee) {
     const params = new URLSearchParams({
       pa: config.upi,

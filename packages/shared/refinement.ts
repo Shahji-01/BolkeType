@@ -34,7 +34,8 @@ export function chooseModel(available: string[], gpu: boolean, ram: number): Set
 export function chooseVoice(available: string[], saved: string) {
   return saved && available.includes(saved)
     ? saved
-    : (available.find((v) => v.startsWith('Kokoro · Heart')) ??
+    : (available.find((v) => v.startsWith('Kokoro · Mira')) ??
+        available.find((v) => v.startsWith('Kokoro · Heart')) ??
         available.find((v) => v.startsWith('Kokoro')) ??
         available.find((v) => /Zira|Aria|Jenny/i.test(v)) ??
         available.find((v) => v.startsWith('Piper')) ??

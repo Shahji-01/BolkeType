@@ -125,7 +125,7 @@ test('Byte desktop gestures, isolation and local dictation', async () => {
     const snapshot = () =>
       page.evaluate(async () => (await window.gupshup.request<InitData>('init')).snapshot);
     expect((await snapshot()).hold).toBe('byte');
-    await expect(byte.locator('.byte-badge')).toContainText('0:08', { timeout: 16000 });
+    await expect(byte.locator('.companion-meter time')).toContainText('0:08', { timeout: 16000 });
     await byte.mouse.up();
     await expect(byte.locator('.byte-art.done')).toBeVisible({ timeout: 60000 });
     expect((await snapshot()).state).toBe('COMPLETED');

@@ -8,8 +8,17 @@ export async function testLibrary(browser, canonical) {
   page.on('pageerror', (e) => errors.push(e.message));
   const files = JSON.parse(await readFile('release/website/publish.json', 'utf8'));
   const sitemap = await readFile('release/pages/sitemap.xml', 'utf8');
+  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+  const installer = 'BolKe-Type-Setup-' + version + '.exe';
+  const target = 'https://github.com/Shahji-01/GupShup-Liko/releases/download/v' + version + '/' + installer;
   await page.route('**/*', (route) => {
     const url = route.request().url();
+    if (url === target)
+      return route.fulfill({
+        headers: { 'Content-Disposition': 'attachment; filename="' + installer + '"' },
+        contentType: 'application/octet-stream',
+        body: 'download test',
+      });
     if (!url.startsWith(canonical)) {
       errors.push(url);
       return route.abort();
@@ -27,6 +36,8 @@ export async function testLibrary(browser, canonical) {
     const missing = name === '404.html';
     await page.goto(canonical + (missing ? 'broken/nested/page' : name));
     await expect(page.locator('h1')).toBeVisible();
+    await expect(page.locator('.get-app')).toHaveAttribute('href', target);
+    await expect(page.locator('footer a[download]')).toHaveAttribute('href', target);
     await expect(page.locator('nav a[href="docs.html"]')).toHaveCount(0);
     await expect(page.locator('footer a[href="docs.html"]')).toHaveText('Documentation');
     await page.evaluate(() => document.fonts.ready);
@@ -90,13 +101,18 @@ export async function testLibrary(browser, canonical) {
     }
   }
   await page.goto(canonical);
-  await page.evaluate(() =>
-    document.querySelector('.hero a[download]').addEventListener('click', (e) => e.preventDefault()),
-  );
-  await page.click('.hero a[download]');
-  await expect(page.locator('#install-guide')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#install-guide')).toBeHidden();
+  const buttons = page.locator('a[download][href$=".exe"]');
+  await expect(buttons).toHaveCount(5);
+  for (const button of await buttons.all()) {
+    await expect(button).toHaveAttribute('href', target);
+    const pending = page.waitForEvent('download', { timeout: 10000 });
+    await button.click();
+    expect((await pending).suggestedFilename()).toBe(installer);
+    expect(page.url()).toBe(canonical);
+    await expect(page.locator('#install-guide')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#install-guide')).toBeHidden();
+  }
   expect(errors).toEqual([]);
   await page.close();
   console.log(

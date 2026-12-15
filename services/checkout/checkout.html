@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>BolKe Type · Checkout</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: radial-gradient(ellipse at top, #dee8ff, #f6f8fc 65%);
+      color: #151d34;
+      font:
+        16px/1.5 'Segoe UI',
+        sans-serif;
+    }
+    main {
+      background: white;
+      width: min(440px, 100%);
+      border: 1px solid #dde4f2;
+      border-radius: 22px;
+      box-shadow: 0 18px 70px #112b5c14;
+      padding: clamp(20px, 6vw, 36px);
+    }
+    header,
+    section {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      font-weight: 650;
+      font-size: 19px;
+    }
+    small {
+      color: #8c4900;
+      background: #fff2d1;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    p,
+    footer {
+      color: #596781;
+    }
+    h1 {
+      font-size: 44px;
+      letter-spacing: -2px;
+      margin: 2px 0 22px;
+    }
+    button {
+      width: 100%;
+      border-radius: 12px;
+      padding: 12px;
+      background: white;
+      color: inherit;
+      border: 1px solid #d6def0;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #pay {
+      background: #2850da;
+      color: white;
+      border: none;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+    section {
+      margin-top: 12px;
+      font-size: 14px;
+    }
+    footer {
+      margin-top: 22px;
+      font-size: 13px;
+    }
+    #status {
+      min-height: 48px;
+    }
+    [hidden] {
+      display: none;
+    }
+  </style>
+  <main>
+    <header>BolKe Type <small id="mode"></small></header>
+    <p>One-time contribution</p>
+    <h1 id="total">—</h1>
+    <p id="status" role="status">Preparing your order…</p>
+    <div id="actions" hidden>
+      <button id="pay"></button>
+      <section><button id="fail">Simulate failure</button><button id="cancel">Cancel</button></section>
+    </div>
+    <footer>No real money moves in this preview. Your name stays private.</footer>
+  </main>
+  <script>
+    const mode = '__MODE__',
+      sim = mode === 'simulation',
+      el = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.hash.slice(1)),
+      amount = Number(params.get('amount')),
+      token = params.get('token');
+    const base = '/' + mode + '/';
+    el('mode').textContent = sim ? 'Local simulation' : 'Razorpay Test Mode';
+    el('fail').hidden = !sim;
+    el('pay').textContent = sim ? 'Simulate success' : 'Open Razorpay test checkout';
+    function message(text) {
+      el('status').textContent = text;
+    }
+    async function api(action, result) {
+      const response = await fetch(base + action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, token, result }),
+      });
+      if (!response.ok) throw Error();
+      return response.json();
+    }
+    function render(data) {
+      el('actions').hidden = data.state !== 'open';
+      if (data.amount !== amount * 100 || data.simulated !== sim) throw Error();
+      el('total').textContent = '₹' + amount.toLocaleString('en-IN');
+      message(
+        {
+          verified: sim
+            ? 'Simulation verified. Thank you for supporting Byte!'
+            : 'Test payment verified. Thank you for supporting Byte!',
+          failed: 'Payment failed. Return to BolKe Type to try again.',
+          cancelled: 'Checkout cancelled. Return to BolKe Type to start again.',
+          checking: 'Checking payment status. Please do not pay again.',
+          open: sim
+            ? 'Try a payment outcome below. This is a local simulation.'
+            : 'Your amount is set. Continue to Razorpay to test the payment.',
+        }[data.state],
+      );
+      if (data.state === 'checking') setTimeout(poll, 2500);
+    }
+    function error() {
+      el('actions').hidden = true;
+      message('Could not confirm the payment. Reload to check its status before trying again.');
+    }
+    async function poll() {
+      try {
+        render(await (await fetch(base + 'status?token=' + encodeURIComponent(token))).json());
+      } catch {
+        error();
+      }
+    }
+    async function finish(action, result) {
+      el('actions').hidden = true;
+      message('Verifying…');
+      try {
+        render(await api(action, result));
+      } catch {
+        error();
+      }
+    }
+    async function start() {
+      const data = await api('order');
+      render(data);
+      if (data.state !== 'open') return;
+      el('cancel').onclick = () => finish('cancel');
+      if (sim) {
+        el('pay').onclick = () => finish('simulate');
+        el('fail').onclick = () => finish('fail');
+        return;
+      }
+      el('pay').disabled = true;
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onerror = error;
+      script.onload = () => {
+        el('pay').disabled = false;
+        el('pay').onclick = () => {
+          let completed = false;
+          const checkout = new Razorpay({
+            key: data.key,
+            name: 'BolKe Type',
+            description: 'One-time contribution',
+            currency: 'INR',
+            order_id: data.order,
+            amount: data.amount,
+            handler: (result) => {
+              completed = true;
+              finish('verify', result);
+            },
+            retry: { enabled: false },
+            modal: {
+              ondismiss: () => {
+                if (!completed) finish('cancel');
+              },
+            },
+          });
+          checkout.on('payment.failed', () => {
+            completed = true;
+            finish('fail');
+          });
+          el('actions').hidden = true;
+          checkout.open();
+        };
+      };
+      document.head.append(script);
+    }
+    start().catch(error);
+  </script>
+</html>

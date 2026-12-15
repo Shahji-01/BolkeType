@@ -1,0 +1,6 @@
+{
+  "framework": null,
+  "installCommand": "npm ci --include=dev --ignore-scripts",
+  "buildCommand": "npm run site:vercel",
+  "outputDirectory": "release/vercel"
+}

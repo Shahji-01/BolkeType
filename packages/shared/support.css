@@ -714,3 +714,24 @@
     font-size: 14px;
   }
 }
+.byte-support .razorpay-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+.byte-support .razorpay-info small {
+  flex: 1 1 210px;
+  margin: 0;
+  line-height: 1.55;
+}
+.byte-support .razorpay-info button {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  padding: 8px 12px;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}

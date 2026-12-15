@@ -33,6 +33,21 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
     }
   }
   const [voices, set] = useState<string[]>([]);
+  const [previewError, setPreviewError] = useState('');
+  const [example, setExample] = useState('welcome');
+  async function previewVoice() {
+    setPreviewError('');
+    try {
+      await window.gupshup.request('assistant.previewVoice', {
+        example,
+        byteVoice: s.byteVoice,
+        byteSpeed: s.byteSpeed,
+        bytePitch: s.bytePitch,
+      });
+    } catch (error) {
+      setPreviewError((error as Error).message);
+    }
+  }
   const [message, report] = useState('');
   const [apps, listApps] = useState<string[]>([]);
   useEffect(() => {
@@ -81,15 +96,14 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
           <input
             type="checkbox"
             style={{ width: 'auto' }}
-            disabled={!s.byteWake}
-            checked={s.byteWake && s.byteInterrupt}
+            checked={s.byteInterrupt}
             onChange={(e) => change({ ...s, byteInterrupt: e.target.checked })}
           />{' '}
-          Listen for “Hey Byte, stop” during replies
+          Listen for voice interruptions during replies
         </label>
         <small>
-          Use headphones to reduce echo. During playback, voice interruption can only stop speech. Hold your
-          Byte shortcut to ask a new question immediately.
+          Use headphones to reduce echo. During playback, say “Hey Byte, stop” to silence the reply or “end
+          the conversation” to exit hands-free.
         </small>
         <small>
           Uses the microphone in the background, including in the tray. Requires local-only mode and a local
@@ -178,8 +192,29 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
             <option key={v}>{v}</option>
           ))}
         </select>
-        <small>Press Esc to stop a reply. Piper switches voices automatically for Hindi and English.</small>
+        <small>
+          {s.byteVoice === 'Kokoro · Mira (English)'
+            ? 'Mira adjusts her tone and pauses to the words in each reply. Choose Mira Classic for a steadier voice.'
+            : 'Piper switches voices automatically for Hindi and English.'}
+        </small>
       </label>
+      <div className="row">
+        <select
+          aria-label="Preview phrase"
+          value={example}
+          onChange={(e) => setExample(e.target.value)}
+          disabled={!s.byteSpeak}
+        >
+          <option value="welcome">Greeting</option>
+          <option value="encouragement">Encouragement</option>
+          <option value="support">Reassurance</option>
+        </select>
+        <button type="button" className="button" disabled={!s.byteSpeak} onClick={previewVoice}>
+          <AudioLines size={16} /> Preview voice
+        </button>
+        <small>Press Esc to stop.</small>
+        {previewError && <small role="alert">{previewError}</small>}
+      </div>
       <label className="field">
         Voice speed · {s.byteSpeed.toFixed(2)}×
         <input
@@ -414,6 +449,7 @@ function Draft({ initial, settings }: { initial: MessageDraft; settings: Setting
   );
 }
 export function AssistantPage({
+  conversationStatus,
   handsFree,
   conversation,
   partial,
@@ -428,6 +464,7 @@ export function AssistantPage({
   settings: Settings;
   handsFree: ReactNode;
   conversation: boolean;
+  conversationStatus: string;
   partial: string;
   replies: ByteReply[];
   clear: () => void;
@@ -500,11 +537,29 @@ export function AssistantPage({
           {replies.length === 0 && !partial && (
             <div className="byte-welcome">
               <div className="byte-icon" data-speaking={speaking}>
-                <ByteArt mood={busy ? 'thinking' : active ? 'done' : 'idle'} />
+                <ByteArt
+                  mood={
+                    busy || conversationStatus === 'Byte is thinking…'
+                      ? 'thinking'
+                      : conversation
+                        ? 'listening'
+                        : active
+                          ? 'done'
+                          : 'idle'
+                  }
+                />
               </div>
               <h2>
                 {conversation
-                  ? 'I’m listening'
+                  ? conversationStatus.startsWith('No speech')
+                    ? 'I can’t hear you yet'
+                    : conversationStatus.startsWith('I missed')
+                      ? 'Could you repeat that?'
+                      : conversationStatus === 'Hearing you…'
+                        ? 'I hear you'
+                        : conversationStatus === 'Byte is thinking…'
+                          ? 'I’m thinking…'
+                          : 'I’m listening'
                   : active
                     ? 'Listening…'
                     : mode === 'chat'
@@ -513,7 +568,9 @@ export function AssistantPage({
               </h2>
               <p>
                 {conversation
-                  ? 'Say “stop conversation” or press Esc to finish.'
+                  ? conversationStatus.startsWith('No speech')
+                    ? 'Check that your mic is unmuted. Test your input in Settings → General.'
+                    : 'Say “end the conversation” or press Esc here to finish.'
                   : mode === 'chat'
                     ? 'Speak in English, Hindi or Hinglish.'
                     : 'Open apps, search the web or prepare a draft.'}

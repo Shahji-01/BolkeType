@@ -248,7 +248,9 @@ test('Studio settings, local notes, routines and recording', async () => {
               if (event.type === 'assistant.reply') answer = event.reply.answer;
             });
             try {
+              const session = await api.request<number>('assistant.toggleConversation');
               const ok = await api.request('assistant.listen', {
+                session,
                 audio: new Uint8Array(bytes).buffer,
                 conversation: true,
               });

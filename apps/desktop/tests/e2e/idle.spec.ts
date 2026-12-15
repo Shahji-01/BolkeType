@@ -40,7 +40,8 @@ for p in group: p.cpu_percent()
 time.sleep(12)
 alive=[p for p in group if p.is_running()]
 print('Hidden fresh profile, no model: CPU %', round(sum(p.cpu_percent() for p in alive)/psutil.cpu_count(),2),
-      'summed working sets MiB', round(sum(p.memory_info().rss for p in alive)/1048576))`,
+      'summed working sets MiB', round(sum(p.memory_info().rss for p in alive)/1048576),
+      'unique resident MiB', round(sum(p.memory_full_info().uss for p in alive)/1048576))`,
       String(app.process().pid),
     ]);
     console.log(sample.stdout.trim());

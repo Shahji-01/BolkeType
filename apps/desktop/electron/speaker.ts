@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import type { Settings } from '../../../packages/shared/contracts';
+import { phraseReply } from './prosody';
 
 const piperName = 'Piper · Rohan (Hindi) + Ryan (English)';
 const local = process.env.LOCALAPPDATA || '';
@@ -11,6 +12,10 @@ const folder = existsSync(previous) ? previous : path.join(local, 'BolKe Type', 
 const python = path.join(folder, 'piper', 'Scripts', 'python.exe');
 const kokoroPython = path.join(folder, 'kokoro', 'Scripts', 'python.exe');
 const english = new Map([
+  ['Kokoro · Mira (English)', 'mira'],
+  ['Kokoro · Mira Classic (English)', 'mira-classic'],
+  ['Kokoro · Sarah (English)', 'af_sarah'],
+  ['Kokoro · Nova (English)', 'af_nova'],
   ['Kokoro · Heart (English)', 'af_heart'],
   ['Kokoro · Bella (English)', 'af_bella'],
 ]);
@@ -29,10 +34,59 @@ from kokoro_onnx import Kokoro
 import numpy as np
 root = Path(sys.prefix).parent
 voice = Kokoro(str(root / 'kokoro-v1.0.onnx'), str(root / 'voices-v1.0.bin'))
+# Keep the same speaker identity. Vary the delivery around the user's own
+# rate and pitch. Pitch offsets are in semitones, not a change of speaker.
+styles = {
+    # tempo, pitch, gain, clause pause
+    'steady':  (0.98,  0.00, 1.00, 0.105),
+    'warm':    (0.95,  0.18, 0.98, 0.125),
+    'bright':  (1.03,  0.48, 1.04, 0.090),
+    'gentle':  (0.91, -0.32, 0.92, 0.155),
+    'curious': (0.96,  0.26, 1.00, 0.115),
+}
+mira = None
+def expressive(parts, speed, factor):
+    audio = []
+    for part in parts:
+        pace, pitch, gain, clause = styles[part['tone']]
+        shift = 2**(pitch/12)
+        # Punctuation drives the model's local intonation. Explicit pauses
+        # between phrases are added only once, after trimming each segment.
+        x, rate = voice.create(part['text'], voice=mira, speed=pace*speed/(factor*shift),
+                               lang='en-us', sentence_pause=0.23, clause_pause=clause)
+        if not len(x):
+            continue
+        if shift != 1:
+            x = np.interp(np.arange(0, len(x), shift), np.arange(len(x)), x).astype(np.float32)
+        x = x * gain
+        fade = min(int(rate*0.004), len(x)//2)
+        if fade:
+            ramp = np.linspace(0, 1, fade, dtype=np.float32)
+            x[:fade] *= ramp
+            x[-fade:] *= ramp[::-1]
+        audio.append(x)
+        if part['pause']:
+            frames = round(rate * factor * part['pause'] / (1000 * speed**0.5))
+            audio.append(np.zeros(frames, dtype=np.float32))
+    if not audio:
+        raise ValueError('Empty utterance')
+    return np.concatenate(audio), rate
 for line in sys.stdin.buffer:
     data = json.loads(line)
     factor=2**(data['pitch']/12)
-    samples, rate = voice.create(data['text'], voice=data['speaker'], speed=1.02*data['speed']/factor, lang='en-us')
+    speaker = data['speaker']
+    pace = 1.02
+    if speaker in ('mira', 'mira-classic'):
+        if mira is None:
+            mira = (0.60 * voice.get_voice_style('af_sarah')
+                    + 0.25 * voice.get_voice_style('af_nova')
+                    + 0.15 * voice.get_voice_style('af_heart')).astype(np.float32)
+        speaker = mira
+        pace = 0.97
+    if data.get('parts'):
+        samples, rate = expressive(data['parts'], data['speed'], factor)
+    else:
+        samples, rate = voice.create(data['text'], voice=speaker, speed=pace*data['speed']/factor, lang='en-us')
     rate=round(rate*factor)
     buf = io.BytesIO()
     with wave.open(buf, 'wb') as wav:
@@ -195,6 +249,7 @@ export class Speaker {
     this.current.stdin!.write(
       JSON.stringify({
         text: text.slice(0, 1400),
+        parts: speaker === 'mira' ? phraseReply(text.slice(0, 1400)) : undefined,
         speaker,
         speed: settings.byteSpeed,
         pitch: settings.bytePitch,

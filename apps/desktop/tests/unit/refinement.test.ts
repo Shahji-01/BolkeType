@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { defaults } from '../../../../packages/shared/contracts';
+import { defaults, operations } from '../../../../packages/shared/contracts';
 import { localEdit } from '../../../../packages/shared/logic';
 import {
   accuracyWords,
@@ -38,7 +38,17 @@ it('prefers installed multilingual weights and an installed English voice', () =
   expect(chooseModel([], false, 8)).toBe('base');
   expect(chooseModel([], true, 8)).toBe('small');
   expect(chooseVoice(['Kokoro · Heart (English)'], '')).toContain('Heart');
+  const voices = ['Kokoro · Heart (English)', 'Kokoro · Mira (English)'];
+  expect(chooseVoice(voices, '')).toBe(voices[1]);
+  expect(chooseVoice(voices, voices[0])).toBe(voices[0]);
   expect(chooseVoice([], 'missing')).toBe('');
+});
+it('limits voice previews to voice, pitch and speed settings', () => {
+  const schema = operations['assistant.previewVoice'];
+  const sample = { byteVoice: 'Kokoro · Mira (English)', bytePitch: 0, byteSpeed: 1 };
+  expect(schema.safeParse(sample).success).toBe(true);
+  expect(schema.safeParse({ ...sample, byteSpeed: 4 }).success).toBe(false);
+  expect(schema.safeParse({ ...sample, text: 'arbitrary text' }).success).toBe(false);
 });
 it.each(Object.entries(editors))('toggles %s without affecting custom app rules', (_, exe) => {
   const on = toggleApp('mine.exe', exe);

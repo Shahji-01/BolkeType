@@ -28,6 +28,9 @@ test('record keys in setup and settings without firing global actions', async ()
       await expect(button(label).locator('kbd')).toHaveText(['Ctrl', 'Shift', key]);
     };
     await button('Onboarding: Shortcut').click({ timeout: 40000 });
+    const win = await app.browserWindow(page);
+    await win.evaluate((w) => w.focus());
+    await expect.poll(() => win.evaluate((w) => w.isFocused())).toBe(true);
     await expect(page.locator('.shortcut-picker')).toHaveCount(2);
     await capture(primary, 'F8');
     await capture(extra, 'F9');
@@ -35,7 +38,7 @@ test('record keys in setup and settings without firing global actions', async ()
     await expect.poll(registered).toBe(true);
     await button('Settings').click();
     await button('Shortcuts & insertion').click();
-    await expect(page.locator('.shortcut-picker')).toHaveCount(9);
+    await expect(page.locator('.shortcut-picker')).toHaveCount(10);
     await button(primary).click();
     await expect.poll(registered).toBe(false);
     await page.keyboard.press('a');
@@ -53,6 +56,7 @@ test('record keys in setup and settings without firing global actions', async ()
     await button('Clear extra push-to-talk shortcut').click();
     await expect(button(extra)).toContainText('Set shortcut');
     await capture(extra, 'F9');
+    await capture('Toggle hands-free', 'F2');
     await capture('Byte Chat', 'F6');
     await capture('Byte Actions', 'F7');
     await capture('Open main window', 'F10');
@@ -72,6 +76,7 @@ test('record keys in setup and settings without firing global actions', async ()
       pushShortcut: 'Control+Shift+F9',
       openShortcut: 'Control+Shift+F10',
       pasteShortcut: 'Control+Shift+F11',
+      handsFreeShortcut: 'Control+Shift+F2',
       chatShortcut: 'Control+Shift+F6',
       actionShortcut: 'Control+Shift+F7',
       rewriteShortcut: 'Control+Shift+F4',

@@ -54,6 +54,8 @@ export const settingsSchema = z
   .object({
     studio: studioSchema.default(() => studioSchema.parse({})),
     rewriteShortcut: z.string().max(80).default(''),
+    handsFreeShortcut: z.string().max(80).default('Control+Alt+B'),
+    backgroundConversation: z.boolean().default(false),
     centerShortcut: z.string().max(80).default(''),
     undoShortcut: z.string().max(80).default(''),
     onboarded: z.boolean(),
@@ -120,6 +122,8 @@ export type Settings = z.infer<typeof settingsSchema>;
 export const defaults: Settings = {
   studio: studioSchema.parse({}),
   rewriteShortcut: '',
+  handsFreeShortcut: 'Control+Alt+B',
+  backgroundConversation: false,
   centerShortcut: '',
   undoShortcut: '',
   onboarded: false,
@@ -278,6 +282,7 @@ export type AppEvent =
   | { type: 'live'; text: string }
   | { type: 'assistant.partial'; text: string }
   | { type: 'assistant.reaction'; mood: 'heart' | 'wink' | 'landed' }
+  | { type: 'assistant.conversation'; session: number }
   | { type: 'assistant.lock'; locked: boolean }
   | { type: 'assistant.reply'; reply: ByteReply }
   | { type: 'assistant.stop' }
@@ -287,6 +292,7 @@ export type AppEvent =
   | { type: 'sound'; state: State }
   | { type: 'byte.state'; state: State; review?: boolean }
   | { type: 'level'; level: number; duration: number }
+  | { type: 'history.saved'; entry: Dictation }
   | { type: 'state'; snapshot: Snapshot }
   | { type: 'palette' }
   | { type: 'record:start'; settings: Settings; session: number }
@@ -371,12 +377,18 @@ export const operations = {
     .strict(),
   'assistant.clear': z.object({}),
   'support.contact': contactSchema,
-  'support.payment': z.object({ amount: z.number().int().min(1).max(999999) }),
+  'support.payment': z.object({
+    amount: z.number().int().min(1).max(999999),
+    token: z.string().uuid().optional(),
+  }),
+  'support.status': z.object({ token: z.string().uuid() }),
   'studio.search': z.object({ query: z.string().trim().min(1).max(300) }),
   'studio.read': z.object({ text: z.string().trim().min(1).max(3000) }),
-  'assistant.endConversation': z.object({}),
+  'assistant.toggleConversation': z.object({}),
+  'assistant.endConversation': z.object({ session: z.number().int().optional() }),
   'assistant.listen': z.object({
     conversation: z.boolean().optional(),
+    session: z.number().int().optional(),
     interrupt: z.boolean().optional(),
     audio: z.instanceof(ArrayBuffer).refine((b) => b.byteLength <= 420000),
   }),
@@ -391,6 +403,10 @@ export const operations = {
   'assistant.reminders': z.object({}),
   'assistant.remove': z.object({ id: z.string().uuid() }),
   'assistant.voices': z.object({}),
+  'assistant.previewVoice': settingsSchema
+    .pick({ byteVoice: true, byteSpeed: true, bytePitch: true })
+    .extend({ example: z.enum(['welcome', 'encouragement', 'support']).default('welcome') })
+    .strict(),
   'assistant.press': z.object({ mode: z.enum(['chat', 'actions']) }).strict(),
   'shortcut.capture': z.object({ active: z.boolean() }).strict(),
   'record.toggle': z.object({}),

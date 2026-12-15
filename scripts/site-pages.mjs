@@ -52,10 +52,10 @@ function meta(path, title, description) {
 <meta name="twitter:description" content="${description}">
 <meta name="twitter:image" content="${url('social.jpg')}">`;
 }
-export async function writePages(out, html, version, filename, digest, bytes) {
+export async function writePages(out, html, version, filename, digest, bytes, hostedUrl) {
   const write = (path, text) => {
     if (path.endsWith('.html')) {
-      const { bar, footer } = frame(path);
+      const { bar, footer } = frame(path, filename);
       text = text
         .replace('<!-- sitebar -->', bar)
         .replace('<!-- sitefoot -->', footer)
@@ -63,6 +63,17 @@ export async function writePages(out, html, version, filename, digest, bytes) {
           '</head>',
           '<link rel="stylesheet" href="frame.css"><script defer src="navigation.js"></script></head>',
         );
+      if (hostedUrl) {
+        text = text.replaceAll('href="' + filename, 'href="' + hostedUrl);
+      } else if (!digest) {
+        text = text
+          .replaceAll('download href="' + filename + '"', 'href="download.html"')
+          .replaceAll('Get the app', 'Release status')
+          .replaceAll('Download for Windows', 'Windows release status')
+          .replaceAll('Get the Windows app →', 'Check release status →')
+          .replaceAll('Unsigned preview', 'Coming soon')
+          .replace('<a href="' + filename + '.sha256" download>SHA-256 checksum</a> ·', '');
+      }
     }
     return writeFile(out + '/' + path, text);
   };

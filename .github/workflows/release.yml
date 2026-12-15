@@ -18,7 +18,13 @@ jobs:
       SITE_UPI: ${{ vars.SITE_UPI }}
       SITE_PAYEE: ${{ vars.SITE_PAYEE }}
       SITE_CHECKOUT: ${{ vars.SITE_CHECKOUT }}
+      SITE_RAZORPAY_PAGE: ${{ vars.SITE_RAZORPAY_PAGE }}
+      SITE_RAZORPAY_71: ${{ vars.SITE_RAZORPAY_71 }}
+      SITE_RAZORPAY_299: ${{ vars.SITE_RAZORPAY_299 }}
+      SITE_RAZORPAY_499: ${{ vars.SITE_RAZORPAY_499 }}
+      SITE_RAZORPAY_1111: ${{ vars.SITE_RAZORPAY_1111 }}
       SITE_URL: ${{ vars.SITE_URL }}
+      SITE_PAYMENTS_CONFIRMED: ${{ vars.SITE_PAYMENTS_CONFIRMED }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,6 +40,9 @@ jobs:
       - run: npm run spec -- validate --all --strict
       - run: npm run lint
       - run: npm test
+      - run: npm run checkout:check
+      - run: npm run release:test
+      - run: .\.venv\Scripts\python.exe -m ruff check services/ai-engine scripts
       - run: .\.venv\Scripts\python.exe -m pytest services/ai-engine/tests -q
       - run: npm audit --omit=dev
       - run: .\.venv\Scripts\python.exe scripts/package-engine.py
@@ -53,6 +62,8 @@ jobs:
             if ((Get-AuthenticodeSignature -FilePath $file).Status -ne 'Valid') { throw "Unsigned binary $file" }
           }
           if (-not (Select-String -Path "release/$version/win-unpacked/resources/app-update.yml" -Pattern '^publisherName:' -Quiet)) { throw 'Missing update publisher' }
+          npm run test:packaged -- --grep "real desktop onboarding|record keys in setup"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\.venv\Scripts\python.exe scripts/package-vscode.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run site:build
@@ -62,12 +73,15 @@ jobs:
           $env:SITE_SIGNED = "true"
           node scripts/prepare-pages.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run release:check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/test-launch.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/test-sponsors.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: windows
+          if-no-files-found: error
           path: |
             release/*/BolKe-Type-Setup-*.exe*
             !release/website/**
@@ -76,6 +90,7 @@ jobs:
         with:
           path: release/pages
   release:
+    if: inputs.publish
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -89,17 +104,17 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISH: ${{ inputs.publish }}
         run: |
+          set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          flags=()
-          if [ "$PUBLISH" != true ]; then flags+=(--draft); fi
-          gh release create "v$version" --target "$GITHUB_SHA" --generate-notes "${flags[@]}" artifacts/"$version"/*
-          if [ "$PUBLISH" = true ]; then
-            url="https://github.com/Shahji-01/GupShup-Liko/releases/download/v$version/BolKe-Type-Setup-$version.exe"
-            curl --retry 4 --retry-all-errors -fsIL "$url" -o /dev/null
-            curl --retry 4 --retry-all-errors -fsSL "$url.sha256" | cmp - "artifacts/$version/BolKe-Type-Setup-$version.exe.sha256"
-          fi
+          installer="BolKe-Type-Setup-$version.exe"
+          (cd "artifacts/$version" && sha256sum -c "$installer.sha256" && test -s latest.yml)
+          gh release create "v$version" --target "$GITHUB_SHA" --generate-notes artifacts/"$version"/*
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$installer"
+          curl --retry 4 --retry-all-errors -fsSL "$url.sha256" -o "$installer.sha256"
+          cmp "$installer.sha256" "artifacts/$version/$installer.sha256"
+          curl --retry 4 --retry-all-errors -fsSL "$url" -o "$installer"
+          sha256sum -c "$installer.sha256"
   deploy:
     if: inputs.publish
     needs: release

@@ -2,7 +2,7 @@
   "name": "byte-developer",
   "displayName": "BolKe Type · Byte Developer",
   "publisher": "gupshup-likho",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Export a local voice snippet pack for project files and turn selected text into developer identifiers.",
   "engines": {
     "vscode": "^1.85.0"

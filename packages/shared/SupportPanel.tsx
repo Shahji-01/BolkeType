@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { SponsorWall, GiftByte, type Sponsor } from './SponsorWall';
 import {
   amount,
@@ -8,6 +8,7 @@ import {
   contactURL,
   destination,
   paymentTarget,
+  checkoutStatus,
   sponsorMinimum,
   sponsorDraft,
   sponsorName,
@@ -112,15 +113,75 @@ export function SupportPanel({
     [notice, tell] = useState('');
   const n = pick < 0 ? amount(custom) : gifts[pick][2];
   const target = paymentTarget(n);
+  const mode = destination.checkoutMode;
+  const [attempt, track] = useState<{ token: string; amount: number }>();
+  const [receipt, report] = useState('');
+  useEffect(() => {
+    if (!attempt) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    const { token, amount } = attempt;
+    const poll = async () => {
+      try {
+        const status = desktop
+          ? await window.gupshup.request<{ state: string; amount: number; simulated: boolean }>(
+              'support.status',
+              { token },
+            )
+          : await (await fetch(checkoutStatus(token), { signal: AbortSignal.timeout(4000) })).json();
+        if (stopped) return;
+        if (status.state !== 'waiting') {
+          if (status.amount !== amount * 100 || status.simulated !== (mode === 'simulation')) throw Error();
+          if (['verified', 'failed', 'cancelled'].includes(status.state)) {
+            report(
+              (status.simulated ? 'Simulation' : 'Test payment') +
+                ' · ' +
+                rupees(amount) +
+                ' · ' +
+                status.state,
+            );
+            track(undefined);
+            return;
+          }
+          report(
+            status.state === 'checking' ? 'Verifying payment…' : 'Waiting for checkout · ' + rupees(amount),
+          );
+        }
+      } catch {
+        if (!stopped) report('Cannot reach the local checkout. Check the payment tab before trying again.');
+      }
+      if (stopped) return;
+      if (Date.now() - started > 300000) {
+        report('Check the checkout tab for the latest status before paying again.');
+        track(undefined);
+      } else timer = setTimeout(poll, 1500);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [attempt, desktop, mode]);
+  const [copied, setCopied] = useState(false);
   function change(i: number) {
+    setCopied(false);
     choose(i);
     show('');
     fail('');
   }
   async function support() {
     if (!target) return;
+    fail('');
     try {
-      if (target.kind === 'upi') {
+      if (mode) {
+        const token = crypto.randomUUID();
+        const url = paymentTarget(n, destination, token)!.url;
+        if (desktop) await window.gupshup.request('support.payment', { amount: n, token });
+        else window.open(url, '_blank', 'noopener,noreferrer');
+        report('Waiting for checkout · ' + rupees(n));
+        track({ token, amount: n });
+      } else if (target.kind === 'upi') {
         const qr = await import('qrcode');
         const image = await qr.toDataURL(target.url, { width: 300 });
         show(target.url + '|' + image);
@@ -216,13 +277,67 @@ export function SupportPanel({
             <button
               type="button"
               className="support-action"
-              disabled={!target}
+              disabled={!target || !!attempt}
               onClick={() => void support()}
             >
-              {target?.kind === 'upi' ? 'Show UPI QR' : 'Open payment page'}
+              {mode === 'simulation'
+                ? 'Simulate checkout ↗'
+                : mode === 'test'
+                  ? 'Razorpay Test Mode ↗'
+                  : destination.razorpay
+                    ? 'Continue to Razorpay ↗'
+                    : target?.kind === 'upi'
+                      ? 'Show UPI QR'
+                      : 'Open payment page'}
               {n ? ' · ' + rupees(n) : ''}
             </button>
-            {target?.kind === 'web' && (
+            {mode && (
+              <div className="razorpay-info">
+                <small role="status">
+                  {receipt ||
+                    (mode === 'simulation'
+                      ? 'Local simulation. No real payment.'
+                      : 'Razorpay Test Mode. No real payment.')}
+                </small>
+                {attempt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      track(undefined);
+                      report('Tracking stopped. Check the checkout tab for payment status.');
+                    }}
+                  >
+                    Stop tracking
+                  </button>
+                )}
+              </div>
+            )}
+            {!mode && target?.kind === 'web' && target.razorpay && (
+              <div className="razorpay-info">
+                <small>
+                  {target.fixed ? 'Check the amount of ' : 'Enter '}
+                  {rupees(n)} on Razorpay. Review the recipient before paying. Your name stays private unless
+                  you request a sponsor listing.
+                </small>
+                {!target.fixed && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(String(n));
+                        setCopied(true);
+                        fail('');
+                      } catch {
+                        fail('Enter the amount manually on Razorpay.');
+                      }
+                    }}
+                  >
+                    {copied ? 'Copied' : 'Copy amount'}
+                  </button>
+                )}
+              </div>
+            )}
+            {target?.kind === 'web' && !target.razorpay && (
               <small>Enter {rupees(n)} on the payment page. Check the amount before confirming.</small>
             )}
             {target?.kind === 'upi' && qr.startsWith(target.url + '|') && (

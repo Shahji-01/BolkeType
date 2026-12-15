@@ -1,4 +1,22 @@
-# BolKe Type 0.14.0
+# BolKe Type 0.15.0
+
+This release candidate brings background hands-free chat, a configurable conversation shortcut, improved quiet speech detection and more expressive spoken replies. Use the tray menu or say “end the conversation” to stop. Check the microphone in Settings → General before starting.
+
+The default build is free. Feedback remains available when contributions are disabled. Local payment simulations are for development only.
+
+## Previous 0.14.0 previews
+
+## Local Windows preview RC23
+
+- Hands-free checks every audio block for speech and boosts quiet questions before local transcription. Byte shows when it hears speech, needs a repeat or detects no voice. Check Settings → General to test your microphone.
+
+- The sidebar again groups Home, Byte, Studio, History and Vocabulary under Workspace. Preferences includes AI Modes, Providers, Settings, Diagnostics and Support & feedback. Ctrl+K and settings search still work.
+- Ctrl+Alt+B toggles hands-free chat. Choose another combination in Settings → Byte. Turn on Keep talking while using other apps to continue when minimized. Say “end the conversation” while Byte is listening or use the tray menu to stop.
+- Search settings for “mic”, “paste” or “Mira”. Changes in the Settings tabs remain pending while switching pages. Save or discard them before quitting. Companion controls apply immediately.
+- With the companion hidden, recording uses a compact meter on the active display. After silence, choose Record again to capture fresh audio. Other recoverable processing failures retain Retry for the previous recording.
+- Switch, Dot and Byte show the recording timer. Setup includes voice playback. Byte can use expressive local speech when its voice files are installed.
+- Under Refine with Byte, try “change Monday to Tuesday”, “Monday ki jagah Tuesday likho” or “कल की जगह आज लिखो”. These exact edits and removing the last sentence work offline without Ollama. Ambiguous matches require a more specific phrase. Accept a preview to change the draft.
+- History loads matching results in batches of 30 and searches both the spoken and final versions. New entries appear after successful storage.
 
 ## Changes in 0.14.0
 
@@ -111,8 +129,8 @@ Byte uses a transparent shell with animated pixels. The waveform follows the mic
 
 ## Getting started
 
-1. From the project root, run `Get-FileHash .\release\0.14.0\BolKe-Type-Setup-0.14.0.exe` in PowerShell. Compare the SHA-256 digest with the adjacent `.sha256` file to check file integrity. The digest does not authenticate the publisher.
-2. Run `release\0.14.0\BolKe-Type-Setup-0.14.0.exe`. To try the app without installing it, keep the unpacked directory together and open `release\0.14.0\win-unpacked\BolKe Type.exe`.
+1. From the project root, run `Get-FileHash .\release\0.15.0\BolKe-Type-Setup-0.15.0.exe` in PowerShell. Compare the SHA-256 digest with the adjacent `.sha256` file to check file integrity. The digest does not authenticate the publisher.
+2. Run `release\0.15.0\BolKe-Type-Setup-0.15.0.exe`. To try the app without installing it, keep the unpacked directory together and open `release\0.15.0\win-unpacked\BolKe Type.exe`.
 3. Select and test a microphone. Choose **Download model** for Whisper Small with an internet connection. After download, local dictation works offline. No API key is required.
 4. Focus a text field. Hold **Ctrl+Shift+Space**, speak after the start cue, then release the keys. **Escape** cancels a recording. The app transcribes after recording stops.
 5. Keep your editor focused for automatic insertion. If the text is still in preview, focus the destination and press **Ctrl+Alt+Shift+V** or use Copy. Check **Home → After transcription** to change the default. **Ctrl+Shift+L** opens the app. Quit from the tray to stop the service.

@@ -8,7 +8,11 @@ This repository uses [OpenSpec](https://openspec.dev/) to track the [desktop bui
 
 See the [voice workspace guide](docs/STUDIO.md) for hands-free Byte chat, Studio personalization, semantic note search, developer tools and Pocket pairing.
 
-## New in 0.14.0
+## New in 0.15.0
+
+Start **Hands-free** in Byte to continue a conversation while working in other apps. Say “end the conversation” or use the tray menu to stop. Quiet speech gets a boost before transcription.
+
+## Desktop features
 
 Choose **Settings → General → Desktop companion** to try Switch, Dot or Byte. **Studio → Personalize** offers opt-in live typing for compatible native Windows fields, correction learning and idle memory release. See [Live typing](docs/STUDIO.md#live-typing) before enabling it.
 
@@ -24,7 +28,7 @@ See [support setup](docs/SUPPORT.md) to configure a public payee or contact emai
 
 ## Try the Windows build
 
-Open `release/0.14.0/win-unpacked/BolKe Type.exe` to try the app. Quit any earlier version from the tray first. Read the [release notes](docs/RELEASE_NOTES.md) for first-run instructions, verification and known limits.
+Open `release/0.15.0/win-unpacked/BolKe Type.exe` to try the app. Quit any earlier version from the tray first. Read the [release notes](docs/RELEASE_NOTES.md) for first-run instructions, verification and known limits.
 
 In **Settings → Shortcuts & insertion**, click the shortcut you want to change, press the combination together, release it and choose **Save settings**. Press **Esc** to cancel or use **×** to clear the optional extra push-to-talk shortcut. Setup uses the same controls.
 
@@ -84,7 +88,7 @@ npm.cmd run spec -- validate --all --strict
 npm.cmd run dist:win
 ```
 
-The NSIS installer is written to `release/0.14.0/BolKe-Type-Setup-0.14.0.exe`. The installer includes Python and the tested NVIDIA cuBLAS libraries. If CUDA cannot load, Whisper retries on CPU. Whisper model weights are downloaded separately. The build is unsigned. User data lives in the Windows user's application data folder and survives upgrades/uninstall.
+The NSIS installer is written to `release/0.15.0/BolKe-Type-Setup-0.15.0.exe`. The installer includes Python and the tested NVIDIA cuBLAS libraries. If CUDA cannot load, Whisper retries on CPU. Whisper model weights are downloaded separately. The build is unsigned. User data lives in the Windows user's application data folder and survives upgrades/uninstall.
 
 ## Privacy and scope
 

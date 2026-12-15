@@ -5,7 +5,7 @@ publish:
   repo: GupShup-Liko
 productName: BolKe Type
 directories:
-  output: release/0.14.0
+  output: release/0.15.0
   buildResources: assets
 files:
   - dist/**/*
@@ -14,7 +14,7 @@ files:
   - package.json
   - '!node_modules/**/*'
 extraResources:
-  - from: runtime/0.14.0/gupshup-engine
+  - from: runtime/0.15.0/gupshup-engine
     to: ai-engine
 asar: true
 npmRebuild: false

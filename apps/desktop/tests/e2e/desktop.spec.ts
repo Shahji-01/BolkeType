@@ -49,7 +49,13 @@ test('real desktop onboarding, persistence, IPC isolation and shutdown', async (
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('light');
     await page.getByRole('switch', { name: 'Dictation sounds' }).click();
-    await page.getByText('Shortcuts & insertion', { exact: true }).click();
+    const search = page.getByRole('textbox', { name: 'Find a setting' });
+    await search.fill('diagnostics');
+    await search.press('Enter');
+    await expect(page.locator('h1')).toHaveText('Diagnostics');
+    await search.fill('paste');
+    await search.press('Enter');
+    await expect(page.getByText('Unsaved changes')).toBeVisible();
     const mode = page.getByLabel('Main shortcut behavior', { exact: true });
     await expect(mode).toHaveValue('hold');
     await mode.selectOption('toggle');
@@ -67,6 +73,8 @@ test('real desktop onboarding, persistence, IPC isolation and shutdown', async (
     );
     for (const name of [
       'Home',
+      'Byte',
+      'Studio',
       'History',
       'Vocabulary',
       'AI Modes',
@@ -75,7 +83,12 @@ test('real desktop onboarding, persistence, IPC isolation and shutdown', async (
       'Support & feedback',
       'Diagnostics',
     ]) {
-      await page.getByRole('button', { name, exact: true }).click();
+      const link = page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('button', { name, exact: true });
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('nav [aria-current="page"]')).toHaveCount(1);
       await expect(
         page.getByRole('heading', { name: name === 'Home' ? 'Dictation' : name, exact: true }),
       ).toBeVisible();
@@ -179,6 +192,8 @@ test('actual microphone capture pipeline using synthetic WAV, real Whisper, and 
         ...data.settings,
         onboarded: true,
         insertion: 'preview',
+        historyEnabled: true,
+        studio: { ...data.settings.studio, privateSession: false },
         localOnly: true,
         speechProvider: 'local',
         device: 'auto',
@@ -193,7 +208,8 @@ test('actual microphone capture pipeline using synthetic WAV, real Whisper, and 
     const delivery = page.getByRole('combobox', { name: 'After transcription' });
     await expect(delivery).toHaveValue('preview');
     await delivery.selectOption('auto');
-    await expect(page.locator('.delivery')).toContainText('Keep the field focused');
+    await expect(page.locator('.delivery')).toContainText('In a text field');
+    await expect(page.locator('.delivery')).toContainText('F9');
     await page.reload();
     await expect(delivery).toHaveValue('auto');
     await delivery.selectOption('preview');
@@ -213,6 +229,9 @@ test('actual microphone capture pipeline using synthetic WAV, real Whisper, and 
     console.log('Whisper Small inference device', result.health.model.device);
     expect(['cpu', 'cuda']).toContain(result.health.model.device);
     expect(result.history[0].original).toMatch(/local dictation test/i);
+    await expect(page.locator('nav .count').filter({ hasText: /^\d+$/ })).toHaveText(
+      String(result.history.length),
+    );
     await page.screenshot({
       path: `test-results/${executablePath ? 'packaged' : 'source'}-dictation-dark.png`,
       fullPage: true,
@@ -371,13 +390,13 @@ test('held button, silent recording, close failure popup and timeout', async () 
     await expect.poll(popup).toBe(false);
     const companion = () => app.windows().find((w) => w.url().endsWith('#byte'));
     await expect.poll(() => !!companion()).toBe(true);
-    await expect(companion()!.locator('.byte-badge')).toContainText('0:0');
+    await expect(companion()!.locator('.companion-meter time')).toContainText('0:0');
     await page.evaluate(() => window.gupshup.request('byte.set', { visible: false, size: 128 }));
     await expect.poll(popup).toBe(true);
     await page.evaluate(() => window.gupshup.request('byte.set', { visible: true, size: 128 }));
     await expect.poll(popup).toBe(false);
     await expect.poll(() => !!companion()).toBe(true);
-    await expect(companion()!.locator('.byte-badge')).toContainText('0:0');
+    await expect(companion()!.locator('.companion-meter time')).toContainText('0:0');
     await page.evaluate(() => window.gupshup.request('record.toggle'));
     await expect(companion()!.locator('.byte-badge')).toHaveText('Failed', { timeout: 10000 });
     await expect(page.locator('.record-help')).toBeVisible();
@@ -394,11 +413,22 @@ test('held button, silent recording, close failure popup and timeout', async () 
       await page.evaluate(() => window.gupshup.request('record.toggle'));
       await expect.poll(async () => (await status()).state).toBe('RECORDING');
       await expect(overlay.locator('.meter-row')).toContainText('0:01');
+      if (close === 'Dismiss') {
+        await expect(overlay.locator('.floating')).toHaveCSS('height', '64px');
+        await overlay.screenshot({ path: 'test-results/recording-overlay.png' });
+      }
       await page.evaluate(() => window.gupshup.request('record.toggle'));
-      await expect(overlay.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 10000 });
+      await expect(overlay.getByRole('button', { name: 'Record again' })).toBeVisible({ timeout: 10000 });
       expect(await popup()).toBe(true);
       await expect(page.locator('body')).toHaveAttribute('data-tones', '6');
-      if (close === 'Dismiss') await overlay.screenshot({ path: 'test-results/failed-overlay.png' });
+      if (close === 'Dismiss') {
+        await overlay.screenshot({ path: 'test-results/failed-overlay.png' });
+        await overlay.getByRole('button', { name: 'Record again' }).click();
+        await expect.poll(async () => (await status()).state).toBe('RECORDING');
+        await expect(overlay.locator('.meter-row')).toContainText('0:01');
+        await overlay.getByRole('button', { name: 'Stop', exact: true }).click();
+        await expect.poll(async () => (await status()).state).toBe('FAILED');
+      }
       if (close !== 'timeout') {
         await overlay.getByRole('button', { name: close, exact: true }).click();
         await expect.poll(popup, { timeout: 1800 }).toBe(false);

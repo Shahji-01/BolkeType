@@ -1,4 +1,4 @@
-import { contactURL, paymentTarget } from '../../../packages/shared/support';
+import { checkoutStatus, contactURL, paymentTarget } from '../../../packages/shared/support';
 import { searchNotes } from './search';
 import { SpeechStream, voiceEdit } from '../../../packages/shared/flow';
 import {
@@ -46,6 +46,7 @@ import {
   type Settings,
   type Health,
 } from '../../../packages/shared/contracts';
+import { endsConversation } from '../../../packages/shared/handsFree';
 import { PushShortcut, pushKeys } from './push';
 import { ByteWindow } from './byte';
 import { Controller } from './controller';
@@ -257,6 +258,10 @@ function syncOverlay() {
 }
 let lastSoundState: string | undefined;
 function emit(event: AppEvent) {
+  if (event.type === 'history.saved') {
+    if (main && !main.isDestroyed()) main.webContents.send('gupshup:event', event);
+    return;
+  }
   if (
     event.type === 'record:start' &&
     event.settings.studio.dodge &&
@@ -300,6 +305,7 @@ function emit(event: AppEvent) {
       }
     }
     if (state === 'INITIALIZING') {
+      endHandsFree();
       beginCheckpoint();
       streaming = new SpeechStream();
       if (
@@ -313,7 +319,7 @@ function emit(event: AppEvent) {
           Math.max(a.y, Math.min(p.y + 24, a.y + a.height - 150)),
         );
       } else if (!overlay.isDestroyed()) {
-        const a = screen.getPrimaryDisplay().workArea;
+        const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
         overlay.setPosition(Math.round(a.x + (a.width - 440) / 2), a.y + a.height - 175);
       }
       stopSpeech();
@@ -328,6 +334,30 @@ function emit(event: AppEvent) {
       show();
       emit({ type: 'navigate', page: 'Byte' });
     }
+    if (!overlay.isDestroyed()) {
+      const compact = state === 'RECORDING';
+      const old = overlay.getBounds();
+      const width = compact ? 392 : 440,
+        height = compact ? 64 : 150;
+      if (old.height !== height || old.width !== width) {
+        const area = screen.getDisplayMatching(old).workArea;
+        const x = Math.max(
+          area.x,
+          Math.min(area.x + area.width - width, Math.round(old.x + (old.width - width) / 2)),
+        );
+        const y = Math.max(
+          area.y,
+          Math.min(
+            area.y + area.height - height,
+            old.y +
+              (controller.settings.studio.ghost || controller.settings.studio.nearCursor
+                ? 0
+                : old.height - height),
+          ),
+        );
+        overlay.setBounds({ x, y, width, height });
+      }
+    }
     syncOverlay();
     if (!quitting && controller.settings.soundEffects && lastSoundState !== state)
       main.webContents.send('gupshup:event', { type: 'sound', state });
@@ -340,7 +370,7 @@ function emit(event: AppEvent) {
         () => {
           if (session === controller.session && !overlay.isDestroyed() && !quitting) overlay.hide();
         },
-        state === 'FAILED' ? 8000 : 2400,
+        state === 'FAILED' ? 8000 : 1050,
       );
     }
     updateEscape();
@@ -355,11 +385,60 @@ function emit(event: AppEvent) {
       new Notification({ title: 'BolKe Type', body: 'Your dictation is ready.' }).show();
   }
 }
+let handsFreeSession = 0;
+function publishConversation() {
+  if (!quitting && !main.isDestroyed() && !main.webContents.isDestroyed())
+    main.webContents.send('gupshup:event', { type: 'assistant.conversation', session: handsFreeSession });
+  if (!quitting && tray && !tray.isDestroyed()) {
+    const icon = nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 });
+    if (handsFreeSession) {
+      const pixels = icon.toBitmap();
+      for (let y = 0; y < 32; y++)
+        for (let x = 0; x < 32; x++) {
+          const distance = Math.hypot(x - 23, y - 9);
+          if (distance <= 9) pixels.writeUInt32LE(distance <= 7 ? 0xffff4757 : 0xffffffff, (y * 32 + x) * 4);
+        }
+      tray.setImage(nativeImage.createFromBitmap(pixels, { width: 32, height: 32 }));
+    } else tray.setImage(icon);
+    tray.setToolTip(handsFreeSession ? 'BolKe Type · Hands-free active · Right-click to stop' : 'BolKe Type');
+    updateTray();
+  }
+}
+function endHandsFree() {
+  if (!handsFreeSession) return;
+  handsFreeSession = 0;
+  conversationEpoch++;
+  assistant.endConversation();
+  stopSpeech();
+  publishConversation();
+}
+function toggleHandsFree() {
+  if (handsFreeSession) {
+    endHandsFree();
+    return 0;
+  }
+  const s = controller.settings;
+  if (locked || quitting || capturingShortcut || controller.machine.active || assistant.busy) return 0;
+  if (!s.backgroundConversation || !s.localOnly || !s.byteOllamaModel || s.speechProvider !== 'local') {
+    show();
+    emit({ type: 'navigate', page: 'Byte' });
+    if (!s.localOnly || !s.byteOllamaModel || s.speechProvider !== 'local' || !main.isFocused()) return 0;
+  }
+  handsFreeSession = ++conversationEpoch;
+  publishConversation();
+  return handsFreeSession;
+}
 function updateTray() {
   if (!tray || !controller) return;
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open BolKe Type', click: show },
+      {
+        label: handsFreeSession ? 'Stop hands-free conversation' : 'Start hands-free conversation',
+        click: () => {
+          toggleHandsFree();
+        },
+      },
       {
         label: (byte.preferences.visible ? 'Hide ' : 'Show ') + byte.preferences.companion,
         click: () => byte.set({ ...byte.preferences, visible: !byte.preferences.visible }),
@@ -415,6 +494,17 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
       },
     ],
   ];
+  if (settings.handsFreeShortcut) {
+    let lastPress = 0;
+    bindings.push([
+      settings.handsFreeShortcut,
+      () => {
+        const now = Date.now();
+        if (now - lastPress > 650) toggleHandsFree();
+        lastPress = now;
+      },
+    ]);
+  }
   if (settings.rewriteShortcut)
     bindings.push([
       settings.rewriteShortcut,
@@ -479,6 +569,7 @@ function registerShortcuts(settings: Settings, previous?: Settings) {
   const old = previous && [
     previous.shortcut,
     previous.openShortcut,
+    previous.handsFreeShortcut,
     previous.undoShortcut,
     previous.centerShortcut,
     previous.rewriteShortcut,
@@ -511,13 +602,14 @@ function createWindow(floating = false) {
   const window = new BrowserWindow({
     width: floating ? 440 : 1180,
     height: floating ? 150 : 820,
-    minWidth: floating ? 440 : 900,
-    minHeight: floating ? 150 : 650,
+    minWidth: floating ? 392 : 900,
+    minHeight: floating ? 64 : 650,
     ...(floating
       ? {
           x: Math.round(area.x + (area.width - 440) / 2),
           y: area.y + area.height - 175,
           frame: false,
+          transparent: true,
           alwaysOnTop: true,
           skipTaskbar: true,
           resizable: false,
@@ -527,7 +619,7 @@ function createWindow(floating = false) {
     show: false,
     title: 'BolKe Type',
     icon: iconPath,
-    backgroundColor: '#12152c',
+    backgroundColor: floating ? '#00000000' : '#12152c',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -564,6 +656,13 @@ function createWindow(floating = false) {
     window.on('restore', () => visibility(window.isVisible()));
     window.webContents.on('did-finish-load', () => visibility(window.isVisible() && !window.isMinimized()));
     window.on('focus', () => overlay?.hide());
+    const stopForegroundChat = () => {
+      if (handsFreeSession && !controller.settings.backgroundConversation) endHandsFree();
+    };
+    window.on('blur', stopForegroundChat);
+    window.on('hide', stopForegroundChat);
+    window.on('minimize', stopForegroundChat);
+    window.webContents.on('did-start-loading', endHandsFree);
     window.on('blur', endShortcutCapture);
     window.on('hide', endShortcutCapture);
     window.webContents.on('did-start-loading', endShortcutCapture);
@@ -571,6 +670,7 @@ function createWindow(floating = false) {
     window.webContents.on('render-process-gone', () => {
       endShortcutCapture();
       if (quitting || window.isDestroyed()) return;
+      endHandsFree();
       conversationEpoch++;
       assistant?.cancel();
       stopSpeech();
@@ -693,6 +793,7 @@ async function setup() {
   );
   push = new PushShortcut(controller, service);
   const stopOnLock = () => {
+    endHandsFree();
     conversationEpoch++;
     locked = true;
     selection = undefined;
@@ -1163,9 +1264,20 @@ async function setup() {
           await shell.openExternal(contactURL(operations['support.contact'].parse(data)));
           break;
         case 'support.payment': {
-          const target = paymentTarget(operations['support.payment'].parse(data).amount);
+          const { amount, token } = operations['support.payment'].parse(data);
+          const target = paymentTarget(amount, undefined, token);
           if (locked || target?.kind !== 'web') throw Error('Payment page unavailable.');
           await shell.openExternal(target.url);
+          break;
+        }
+        case 'support.status': {
+          const { token } = operations['support.status'].parse(data);
+          const result = await fetch(checkoutStatus(token), {
+            redirect: 'error',
+            signal: AbortSignal.timeout(4000),
+          });
+          if (!result.ok) throw Error('Payment status unavailable.');
+          value = await result.json();
           break;
         }
         case 'studio.search':
@@ -1180,16 +1292,20 @@ async function setup() {
           speaker.enqueue(text, { ...controller.settings, byteSpeak: true });
           break;
         }
-        case 'assistant.endConversation':
-          conversationEpoch++;
-          assistant.endConversation();
-          stopSpeech();
+        case 'assistant.toggleConversation':
+          value = toggleHandsFree();
           break;
+        case 'assistant.endConversation': {
+          const { session } = operations['assistant.endConversation'].parse(data);
+          if (!session || session === handsFreeSession) endHandsFree();
+          break;
+        }
         case 'assistant.listen': {
           const epoch = conversationEpoch;
           const s = controller.settings;
           const {
             audio,
+            session,
             conversation = false,
             interrupt = false,
           } = operations['assistant.listen'].parse(data);
@@ -1201,8 +1317,12 @@ async function setup() {
             !controller.machine.active &&
             s === controller.settings &&
             (conversation
-              ? epoch === conversationEpoch && main.isFocused() && !!s.byteOllamaModel
-              : s.byteWake) &&
+              ? !!handsFreeSession &&
+                session === handsFreeSession &&
+                epoch === conversationEpoch &&
+                (s.backgroundConversation || main.isFocused()) &&
+                !!s.byteOllamaModel
+              : !handsFreeSession && s.byteWake && epoch === conversationEpoch) &&
             s.localOnly &&
             s.speechProvider === 'local';
           if (!idle() || wakeBusy) break;
@@ -1221,6 +1341,11 @@ async function setup() {
               },
             });
             if (!idle()) break;
+            if (conversation && endsConversation(heard.text)) {
+              endHandsFree();
+              value = 'stop';
+              break;
+            }
             if (interrupt) {
               if (
                 stopPhrase(heard.text) ||
@@ -1232,15 +1357,6 @@ async function setup() {
             if (conversation) {
               const text = heard.text.trim();
               if (!text) break;
-              if (
-                /^(?:stop(?: conversation| listening)?|goodbye(?: byte)?|bye byte|bas karo|बस करो)[.?!।]*$/i.test(
-                  text,
-                )
-              ) {
-                value = 'stop';
-                assistant.endConversation();
-                break;
-              }
               streamMuted = false;
               speaker.prepare(s);
               await assistant.converse(text);
@@ -1321,6 +1437,23 @@ async function setup() {
         case 'assistant.voices':
           value = await voices();
           break;
+        case 'assistant.previewVoice': {
+          if (locked || controller.machine.active || assistant.busy)
+            throw Error('Finish the current session first.');
+          const { example, ...sample } = operations['assistant.previewVoice'].parse(data);
+          const lines = {
+            welcome: "Hey, I'm Byte. What's on your mind today?",
+            encouragement: 'Nice work! That was the tricky part. Want to try one more?',
+            support: "That sounds frustrating. Take your time… I'm here when you're ready.",
+          };
+          stopSpeech();
+          speaker.play(lines[example], {
+            ...controller.settings,
+            ...sample,
+            byteSpeak: true,
+          });
+          break;
+        }
         case 'assistant.cancel':
           assistant.cancel();
           if (controller.machine.active && controller.snapshot.assistant) controller.cancel();
@@ -1379,6 +1512,7 @@ async function setup() {
           const next = data as Settings;
           const changed =
             next.rewriteShortcut !== controller.settings.rewriteShortcut ||
+            next.handsFreeShortcut !== controller.settings.handsFreeShortcut ||
             next.centerShortcut !== controller.settings.centerShortcut ||
             next.undoShortcut !== controller.settings.undoShortcut ||
             next.chatShortcut !== controller.settings.chatShortcut ||
@@ -1407,6 +1541,13 @@ async function setup() {
               next.localModel !== controller.settings.localModel ||
               next.device !== controller.settings.device ||
               next.speechProvider !== controller.settings.speechProvider);
+          if (
+            !next.localOnly ||
+            next.speechProvider !== 'local' ||
+            !next.byteOllamaModel ||
+            next.backgroundConversation !== controller.settings.backgroundConversation
+          )
+            endHandsFree();
           controller.settings = next;
           if (preheat) controller.warm();
           selection = undefined;

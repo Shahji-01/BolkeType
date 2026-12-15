@@ -29,6 +29,29 @@ export function encodeWav(chunks: Float32Array[], rate: number): ArrayBuffer {
     }
   return buffer;
 }
+// Hands-free uses every worklet block, independently of the slower UI meter.
+export class ConversationInput {
+  private floor = 0;
+  private voiced = 0;
+  private peak = 0;
+  heard = false;
+  observe(rms: number, seconds: number) {
+    this.peak = Math.max(this.peak, rms);
+    const active = rms >= Math.max(0.0015, Math.min(0.016, this.floor * 2.4));
+    if (active) {
+      this.voiced += seconds;
+      if (this.voiced >= 0.04) this.heard = true;
+    } else {
+      this.voiced = Math.max(0, this.voiced - seconds * 0.25);
+    }
+    // Follow steady background sound, but freeze the baseline during speech.
+    if (!this.heard || !active) this.floor += (rms - this.floor) * Math.min(1, seconds * 3);
+    return active;
+  }
+  get gain() {
+    return Math.max(1, Math.min(16, 0.055 / Math.max(this.peak, 0.001)));
+  }
+}
 export class Recorder {
   private stream?: MediaStream;
   private context?: AudioContext;
@@ -44,6 +67,7 @@ export class Recorder {
     update: (level: number, duration: number) => void,
     autoStop: (disconnected: boolean) => void,
     echoCancellation = false,
+    conversation?: ConversationInput,
   ) {
     void this.cancel();
     const limit =
@@ -97,7 +121,9 @@ export class Recorder {
         for (const value of chunk) energy += value * value;
         const rms = Math.sqrt(energy / chunk.length);
         const seconds = chunk.length / context.sampleRate;
-        if (rms > (settings.studio.quiet ? 0.007 : 0.015)) {
+        if (
+          conversation ? conversation.observe(rms, seconds) : rms > (settings.studio.quiet ? 0.007 : 0.015)
+        ) {
           this.silence = 0;
           this.spoken = true;
         } else this.silence += seconds;
@@ -149,9 +175,10 @@ export class Recorder {
     this.samples = 0;
     return audio;
   }
-  async stop() {
+  async stop(gain = 1) {
     this.stopping = true;
     const rate = this.context?.sampleRate ?? 16000;
+    if (gain > 1) for (const chunk of this.chunks) for (let i = 0; i < chunk.length; i++) chunk[i] *= gain;
     const audio = encodeWav(this.chunks, rate);
     const duration = this.samples / rate;
     void this.cancel();

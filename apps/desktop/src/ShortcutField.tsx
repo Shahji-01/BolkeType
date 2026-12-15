@@ -3,6 +3,7 @@ import { Keyboard, Pencil, X } from 'lucide-react';
 import type { Settings } from '../../../packages/shared/contracts';
 
 const names = {
+  handsFreeShortcut: 'Toggle hands-free',
   rewriteShortcut: 'Magic Rewrite',
   centerShortcut: 'Command palette',
   undoShortcut: 'Undo recent insertion',
@@ -78,6 +79,7 @@ export function ShortcutField({
     'chatShortcut',
     'actionShortcut',
     'rewriteShortcut',
+    'handsFreeShortcut',
     'centerShortcut',
     'undoShortcut',
   ].includes(binding);

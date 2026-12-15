@@ -1,5 +1,11 @@
 # Troubleshooting
 
+## Byte hears me but does not answer
+
+Try typing a question in Byte. If local chat also fails, open Ollama and run `ollama list` in PowerShell. Choose an installed model in Byte settings and save. Whisper handles speech recognition separately, so successful dictation alone does not confirm that chat is ready.
+
+If a typed question works, check the microphone level in Settings → General. Start Hands-free again, speak a short question and pause. To keep talking in another app, enable background conversation. If a written answer appears without sound, check spoken replies, the selected voice and Windows audio output.
+
 **No microphone input:** enable microphone access in Windows Privacy & security, then use Settings → Find microphones and Test input level. A removed device must be reselected. Retry never reconstructs a recording that failed before capture.
 
 **Model not downloaded:** select Small and explicitly choose Download model. The UI reports completed files; model.bin is large, so progress can remain on one file for several minutes. Retry resumes cached downloads. Remove model clears its files; unloading only frees memory.

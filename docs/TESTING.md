@@ -1,5 +1,19 @@
 # Verification
 
+## Hands-free regression tests
+
+Run `powershell.exe -File scripts/create-speech-fixture.ps1` to synthesize test clips. With Whisper Small available in the model-validation profile, run `npm.cmd run test:e2e -- handsFree.spec.ts` for spoken exit. With local byte-gemma and Mira installed, set `$env:GUPSHUP_LOCAL_CHAT_TEST='1'` and run `npm.cmd run test:e2e -- conversation.spec.ts`. This test attenuates the question, hides the window, checks the answer and playback start, and waits for listening to resume.
+
+## Windows 0.14.0 RC20 local preview
+
+Run the Playwright tests with `GUPSHUP_PACKAGED_EXE` pointing to the unpacked executable in the rc20 folder. Use the synthetic WAV fixture and local Whisper Small model for audio cases. Leave external editor tests disabled on an occupied desktop.
+
+- Checked onboarding, settings search and draft retention, shortcut capture, Switch and Dot, Byte captions, silent input, fresh recording after silence, timeout, tray restoration and encrypted recovery. The CUDA microphone pipeline test checks transcription, saved history count and cancellation.
+- With the window hidden and no model loaded, a 12-second sample reported 0.06% normalized CPU use, 204 MiB of unique resident memory and 576 MiB summed working sets. The latter can count shared pages multiple times. These figures exclude a loaded Whisper model.
+- In preview mode after a pause, release to completion took 27 and 34 ms with fast mode, live preview and warmup enabled together. The matching runs with all three off took 1990 and 1939 ms. These are individual synthetic samples. Punctuation varied between runs. No external editor insertion time is included.
+- With `GUPSHUP_SPOKEN_TAIL=1`, three packaged runs completed in 604, 640 and 421 ms after release. All retained the expected second phrase. Two exceeded the 500 ms target.
+- Before public distribution, choose a new release version, sign the executable and installer, verify fresh install and upgrade on a clean Windows machine, check hardware microphones and measure end-to-end insertion in focused editors. Regenerate checksums after signing.
+
 ## Companion and recovery checks
 
 Run `npm.cmd run test:packaged -- companions.spec.ts caption.spec.ts restart.spec.ts`. The restart test interrupts only the renderer in its temporary test profile. It requires the synthetic microphone fixture and downloaded Small model. Verify the encrypted file survives and the recorder returns to Cancelled. The companion check uses simulated microphone levels and verifies the selected companion survives a restart.

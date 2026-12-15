@@ -13,7 +13,8 @@ const bundle = await build({
       import {destination} from './packages/shared/support';
       destination.email='support@example.org';
       destination.paymentPage='https://example.org';
-      window.useTestQR=()=>Object.assign(destination,{paymentPage:'',upi:'example@test',payee:'Test Studio'});
+      window.useRazorpay=()=>Object.assign(destination,{paymentPage:'',razorpay:{custom:'https://rzp.io/l/test-only',fixed:{71:'https://rzp.io/rzp/coffee-test'}}});
+      window.useTestQR=()=>Object.assign(destination,{razorpay:undefined,paymentPage:'',upi:'example@test',payee:'Test Studio'});
       createRoot(document.body).render(<SupportPanel sponsors={['Test Studio',{name:'आशा',since:2026}]} />);
     `,
   },
@@ -97,6 +98,35 @@ try {
   });
   await page.getByRole('button', { name: /Open payment page/ }).click();
   expect(await page.evaluate(() => window.checkout)).toBe('https://example.org');
+  await page.evaluate(() => {
+    window.useRazorpay();
+  });
+  await page.locator('.gift-list button').nth(1).click();
+  await page.locator('.gift-list button').first().click();
+  const checkout = page.getByRole('button', { name: /Continue to Razorpay/ });
+  await expect(checkout).toContainText('₹71');
+  await expect(page.getByText('Copy amount')).toHaveCount(0);
+  await checkout.click();
+  expect(await page.evaluate(() => window.checkout)).toBe('https://rzp.io/rzp/coffee-test');
+  await page.getByRole('button', { name: /Custom amount/ }).click();
+  await page.getByPlaceholder('Enter amount').fill('0');
+  await expect(checkout).toBeDisabled();
+  await page.getByPlaceholder('Enter amount').fill('1234');
+  await expect(page.locator('.razorpay-info')).toContainText('Enter ₹1,234');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value) => {
+          window.amount = value;
+        },
+      },
+    });
+  });
+  await page.getByRole('button', { name: 'Copy amount' }).click();
+  expect(await page.evaluate(() => window.amount)).toBe('1234');
+  await checkout.click();
+  expect(await page.evaluate(() => window.checkout)).toBe('https://rzp.io/l/test-only');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.evaluate(() => {
     window.useTestQR();
   });

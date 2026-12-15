@@ -80,6 +80,13 @@ test('voice tuning, local model benchmark, revision and undo', async () => {
     await area.waitFor({ timeout: 40000 });
     await area.fill('I cannot attend the meeting today.');
     await page.getByText('Refine with Byte', { exact: true }).click();
+    await page.getByLabel('Editing instruction').fill('Replace today with tomorrow');
+    await button('Preview edit').click();
+    await expect(area).toHaveValue('I cannot attend the meeting today.');
+    await button('Use revision').click();
+    await expect(area).toHaveValue('I cannot attend the meeting tomorrow.');
+    await button('Undo edit').click();
+    await expect(area).toHaveValue('I cannot attend the meeting today.');
     await page.getByLabel('Editing instruction').fill('Make this more polite and suggest tomorrow.');
     await button('Preview edit').click();
     if (process.env.GUPSHUP_EDIT_MODEL) {

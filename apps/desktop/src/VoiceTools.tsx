@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { editDraft } from '../../../packages/shared/draftEdit';
 import { Mic, Square, Undo2 } from 'lucide-react';
 import type { Health, Settings } from '../../../packages/shared/contracts';
 import {
@@ -433,7 +434,7 @@ export function Revise({
     preview('');
     const id = version.current;
     try {
-      const value = await api<string>('studio.revise', { text, request: draft });
+      const value = editDraft(text, draft) ?? (await api<string>('studio.revise', { text, request: draft }));
       if (id === version.current) preview(value);
     } catch (e) {
       fail(message(e));
@@ -451,10 +452,22 @@ export function Revise({
     >
       <summary>Refine with Byte</summary>
       <p>
-        Describe a change. Review each version here before copying. Text already inserted in another app stays
-        unchanged.
+        Try “replace Monday with Tuesday” or “Monday ki jagah Tuesday likho” offline. Other instructions use local
+        Ollama. Review changes here before copying.
       </p>
       <div className="row revise-options">
+        {['Make it shorter', 'Make it more polite', 'Remove the last sentence'].map((command) => (
+          <button
+            key={command}
+            disabled={busy || mic.busy}
+            onClick={() => {
+              write(command);
+              preview('');
+            }}
+          >
+            {command}
+          </button>
+        ))}
         {['Roman Hinglish', 'Hindi', 'English', 'Technical Hinglish'].map((style) => (
           <button
             disabled={busy || mic.busy}

@@ -2,7 +2,36 @@
 
 The desktop app and site read the same public configuration from [support.ts](../packages/shared/support.ts). Values are included in the distributed JavaScript. Never put payment secrets or API keys here.
 
-## Contributions
+## Razorpay for Windows and the website
+
+### Automatic amounts and verification for local previews
+
+Use Node 24. The order service binds only to 127.0.0.1 on port 48373. The Payment Page integration below is independent of this service.
+
+1. Run `npm.cmd run checkout:simulate` in a terminal. For the actual sandbox, stop the simulator first. Store only Test Mode credentials in the ignored file `.local/razorpay.env`, one assignment per line for `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Never send these values to a client or commit them. Run `npm.cmd run checkout:test`. Live keys are rejected.
+2. In another PowerShell terminal set `$env:BOLKE_LOCAL_CHECKOUT='simulation'` or `$env:BOLKE_LOCAL_CHECKOUT='test'` to match the running service. Leave hosted payment variables unset. Run `npm.cmd run dev` for desktop. For the website run `npm.cmd run site:build` with the existing local release artifacts and serve `release/website` through a local HTTP server. Never distribute a loopback preview. Clear the variable and rebuild for normal use.
+3. Choose a tier or custom INR amount. Checkout creates one order in paise per attempt. Test Mode uses [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). The original panel checks the result for five minutes. Closing the payment tab before the confirmation reaches the server can leave a payment unconfirmed. Check the dashboard before retrying.
+4. The service compares the signed callback against the stored order ID and independently fetches payment details. Verification requires matching IDs, amount, INR and captured status. Pending signed payments are rechecked every eight seconds for up to a day while the service runs. Simulation and sandbox use separate SQLite files under `.local`. Test results never authorize a public sponsor listing.
+
+Run `npm.cmd run checkout:check` for offline processor tests. Public launch still needs a deployed HTTPS service, a verified webhook for lost callbacks and refunds, and a separate live release review. The static website cannot run a payment service.
+
+### Hosted Payment Page option
+
+Checkout stays disabled when the public payment variables are unset. To enable Razorpay later, create a reusable INR [Razorpay Payment Page](https://razorpay.com/docs/payments/payment-pages/create/) with **Customer Decides Amount**. Set the following public build variables in the same environment for both builds.
+
+| Variable | Public value |
+| --- | --- |
+| `SITE_RAZORPAY_PAGE` | Flexible payment page URL for custom amounts and tiers without a dedicated page |
+| `SITE_SUPPORT_EMAIL` | Public contact mailbox for sponsor requests |
+| `SITE_RAZORPAY_71`, `SITE_RAZORPAY_299`, `SITE_RAZORPAY_499`, `SITE_RAZORPAY_1111` | Optional distinct fixed-price pages for the matching INR amounts |
+
+Use links on `rzp.io/l/`, `rzp.io/rzp/` or `pages.razorpay.com` without query parameters. Leave `SITE_CHECKOUT`, `SITE_UPI` and `SITE_PAYEE` unset. For a signed release use the corresponding GitHub environment variables. Rebuild with `npm.cmd run build` and `npm.cmd run site:build`. Repackage the desktop app for distribution.
+
+The Windows app opens the system browser. The website opens a new tab. On the flexible page the supporter enters the INR amount manually and can copy it from the panel. Confirm each fixed page shows its intended amount and recipient before distributing. No supporter name, transcript or email is appended to the URL. Opening checkout does not confirm payment. Verify the captured payment and amount in the Razorpay dashboard before approving a sponsor listing.
+
+For local browser checks run `node scripts/test-sponsors.mjs`. For the Electron test only, build with `SITE_RAZORPAY_PAGE=https://rzp.io/l/test-only`, `SITE_RAZORPAY_71=https://rzp.io/rzp/coffee-test` and `SITE_SUPPORT_EMAIL=support@example.org`. Run `npm.cmd run test:e2e -- razorpay.spec.ts` in that environment. Both tests intercept external links. Clear the test variables and rebuild before packaging. Never distribute the fixture build.
+
+## Other contribution options
 
 For the website only, the build can override the shared configuration with public environment variables. Supply `SITE_SUPPORT_EMAIL` and either both `SITE_UPI` and `SITE_PAYEE`, or a single `SITE_CHECKOUT` HTTPS URL. An email alone enables contact while keeping payments off. If all variables are blank, the shared defaults apply. Use GitHub Actions variables for the signed release workflow. These values appear in the browser bundle and must be safe to publish.
 

@@ -491,29 +491,21 @@ export function Byte() {
           )}
         </svg>
       </span>
-      {mood === 'listening' && companion !== 'Byte' && !speaking ? (
+      {mood === 'listening' && !speaking ? (
         <div className="companion-meter" aria-label={'Recording ' + Math.floor(seconds) + ' seconds'}>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
             <rect x="7" y="2" width="6" height="10" rx="3" />
             <path d="M4 9a6 6 0 0 0 12 0M10 15v3m-3 0h6" />
           </svg>
-          {[2, 5, 10, 6, 12, 20, 10, 17, 8, 13, 6, 4, 2].map((h, i) => (
+          {[2, 6, 12, 20, 10, 17, 8, 5, 2].map((h, i) => (
             <b key={i} style={{ height: 12 + Math.sqrt(level) * h * 4 + '%' }} />
           ))}
+          <time>
+            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+          </time>
         </div>
       ) : (
-        !speaking &&
-        (badge || mood === 'listening') && (
-          <span className={'byte-badge ' + mood}>
-            {mood === 'listening' ? (
-              <>
-                ● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-              </>
-            ) : (
-              badge
-            )}
-          </span>
-        )
+        !speaking && badge && <span className={'byte-badge ' + mood}>{badge}</span>
       )}
     </button>
   );

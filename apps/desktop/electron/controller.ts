@@ -809,22 +809,28 @@ export class Controller {
       this.audio = undefined;
       // A failed bookkeeping write must never make an inserted transcript retryable.
       const writes: Promise<unknown>[] = [];
+      let entry: Dictation | undefined;
       if (settings.speechProvider === 'local') writes.push(this.usage('local', 'speech', settings, duration));
       if (this.settings.historyEnabled && !settings.studio.privateSession) {
         writes.push(
-          this.service.call<Dictation>('history.add', {
-            original: result.text,
-            final,
-            mode: settings.mode,
-            provider: settings.speechProvider,
-            enhancement: enhancedBy,
-            language: result.language,
-            duration,
-          }),
+          this.service
+            .call<Dictation>('history.add', {
+              original: result.text,
+              final,
+              mode: settings.mode,
+              provider: settings.speechProvider,
+              enhancement: enhancedBy,
+              language: result.language,
+              duration,
+            })
+            .then((row) => {
+              entry = row;
+            }),
         );
       }
       const saved = await Promise.allSettled(writes);
       alive();
+      if (entry?.id) this.emit({ type: 'history.saved', entry });
       if (saved.some((r) => r.status === 'rejected'))
         this.snapshot.warning = [
           this.snapshot.warning,
@@ -898,8 +904,13 @@ export class Controller {
     this.inserting = true;
     try {
       await this.restoring;
+      let initialSequence: number;
       if (!restore) {
-        const current = await this.service.call<typeof this.target>('native.capture');
+        const [current, sequence] = await Promise.all([
+          this.service.call<typeof this.target>('native.capture'),
+          this.service.call<number>('native.clipboard-sequence'),
+        ]);
+        initialSequence = sequence;
         if (current.password || current.terminal)
           return 'Choose an editable field outside a password box or terminal.';
         if (
@@ -912,8 +923,7 @@ export class Controller {
             this.settings.pasteShortcut.replace(/CommandOrControl|Control/g, 'Ctrl').replaceAll('+', ' + ') +
             ' to paste.'
           );
-      }
-      const initialSequence = await this.service.call<number>('native.clipboard-sequence');
+      } else initialSequence = await this.service.call<number>('native.clipboard-sequence');
       const direct = usesDirect(this.settings.studio.directApps, destination.executable);
       const formats = direct ? [] : (await clipboard.read()).flatMap((item) => [...item.types]);
       if (
