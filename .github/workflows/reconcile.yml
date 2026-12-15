@@ -52,7 +52,9 @@ jobs:
             const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value},redirect:'manual',signal:AbortSignal.timeout(30000)});
             if(result.status===204)process.exit(0);
             if(result.status===202){await pause(1500);continue;}
-            if(i<3 && [502,503,504].includes(result.status)){
+            // The unsigned probe and the authenticated POST may hit different
+            // edge locations while a Pages deployment propagates.
+            if(i<5 && [404,502,503,504].includes(result.status)){
               await pause(15000);
               continue;
             }
