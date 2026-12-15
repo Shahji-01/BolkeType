@@ -26,20 +26,37 @@ jobs:
           node --input-type=module <<'JS'
           import {setTimeout as pause} from 'node:timers/promises';
           const endpoint='https://bolketype.shahji.dev/api/reconcile';
-          const tokenUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-          tokenUrl.searchParams.set('audience',endpoint);
+          function fail(message) {
+            console.log('::error::'+message);
+            process.exit(1);
+          }
+          let stage='Checking Pages readiness';
+          try {
+          if(process.env.GITHUB_EVENT_NAME==='push'){
+            for(let n=0;n<15;n++){
+              const probe=await fetch(endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000)});
+              if(probe.status===401)break;
+              if(n===14)fail('Pages route unavailable. HTTP '+probe.status);
+              await pause(12000);
+            }
+          }
+          const tokenUrl=process.env.ACTIONS_ID_TOKEN_REQUEST_URL+'&audience='+encodeURIComponent(endpoint);
           for(let i=0;i<24;i++){
+            stage='Requesting workflow identity';
             const token=await fetch(tokenUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error'});
-            if(!token.ok) throw Error('Unable to obtain workflow identity');
+            if(!token.ok)fail('GitHub identity response HTTP '+token.status);
             const {value}=await token.json();
+            if(!value)fail('Missing workflow identity');
+            stage='Calling reconciliation';
             const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value},redirect:'manual',signal:AbortSignal.timeout(30000)});
             if(result.status===204)process.exit(0);
             if(result.status===202){await pause(1500);continue;}
-            if(process.env.GITHUB_EVENT_NAME==='push' && i<12 && [200,404,405,502,503].includes(result.status)){
+            if(i<3 && [502,503,504].includes(result.status)){
               await pause(15000);
               continue;
             }
-            throw Error('Reconciliation returned HTTP '+result.status);
+            fail('Reconciliation returned HTTP '+result.status);
           }
-          throw Error('Sync incomplete. Next run resumes from the saved cursor.');
+          fail('Sync incomplete. Next run resumes from the saved cursor.');
+          } catch { fail(stage+' failed. Check service availability.'); }
           JS
