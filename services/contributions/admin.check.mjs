@@ -90,6 +90,10 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
         headers: { Authorization: 'Bearer ' + jwt },
       });
     };
+    const shell = await (await mf.dispatchFetch(origin + '/api/admin')).text();
+    assert.ok(shell.includes('function mount()'));
+    assert.ok(!shell.includes('__name('));
+    assert.ok(!shell.includes(token));
     assert.equal((await admin('report', {}, '')).status, 401);
     assert.equal((await schedule('other')).status, 403);
     assert.equal((await schedule()).status, 204);
@@ -99,6 +103,20 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.deepEqual(initial.summary, { captures: 3, total: 111300, sponsors: 0, blocked: 0, singles: 2 });
     assert.equal(JSON.stringify(initial).includes('payer@example.org'), false);
     assert.equal(JSON.stringify(initial).includes('pay_One'), false);
+    assert.equal(initial.trend.at(-1).count, 3);
+    assert.equal(
+      initial.mix.reduce((sum, row) => sum + row.total, 0),
+      111300,
+    );
+    const filtered = async (filters) => (await (await admin('report', { filters })).json()).matched;
+    assert.equal(await filtered({ status: 'singles' }), 2);
+    assert.equal(await filtered({ search: 'pay_Two' }), 1);
+    assert.equal(await filtered({ search: '1.00' }), 2);
+    assert.equal(await filtered({ search: "' OR 1=1" }), 0);
+    const provider = await (await admin('provider')).json();
+    assert.equal(provider.rows[0].state, 'Matched');
+    assert.equal(provider.rows[3].state, 'Excluded');
+    assert.equal(JSON.stringify(provider).includes('payer@example.org'), false);
     const details = {
       id: 'pay_Sponsor',
       name: 'Example',
@@ -109,6 +127,7 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     };
     assert.equal((await admin('approve', details)).status, 200);
     assert.equal((await report()).summary.sponsors, 1);
+    assert.equal(await filtered({ search: 'exam', status: 'sponsors' }), 1);
     await admin('remove', { id: details.id });
     assert.equal((await report()).summary.sponsors, 0);
     await admin('approve', details);
@@ -135,6 +154,8 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     );
     for (const status of [202, 202, 204]) assert.equal((await schedule()).status, status);
     assert.equal((await report()).summary.captures, 20);
+    assert.equal(await filtered({ status: 'blocked' }), 1);
+    assert.equal((await (await admin('report', { page: 1 })).json()).rows.length, 1);
     assert.equal((await admin('verify', { id: 'pay_One', rupees: 1 })).status, 200);
     assert.equal((await report()).summary.singles, 2);
   } finally {

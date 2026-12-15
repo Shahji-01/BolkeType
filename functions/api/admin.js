@@ -1,6 +1,6 @@
 import { binding } from '../../services/contributions/d1.mjs';
 import { ledger, razorpay } from '../../services/contributions/ledger.mjs';
-import { reconcile, report } from '../../services/contributions/reconcile.mjs';
+import { reconcile, report, providerPage } from '../../services/contributions/reconcile.mjs';
 import { dashboard } from '../../services/contributions/dashboard.mjs';
 
 const headers = {
@@ -56,11 +56,14 @@ export async function onRequest({ request, env }) {
     return json({ error: 'Check your admin token.' }, 401);
   try {
     const data = await request.json();
+    const page = Number.isSafeInteger(data.page) && data.page >= 0 && data.page <= 100000 ? data.page : 0;
     const db = binding(env.DB);
     const store = ledger(db, razorpay(env));
     let message = '';
     let more = false;
     switch (data.action) {
+      case 'provider':
+        return json(await providerPage(env, page, data.until));
       case 'report':
         break;
       case 'sync':
@@ -68,7 +71,9 @@ export async function onRequest({ request, env }) {
         message = more ? 'Syncing the next batch…' : 'Payments and refunds checked.';
         break;
       case 'verify':
-        message = await store.verify(data.id, data.rupees * 100);
+        if (!Number.isSafeInteger(data.paise) && !Number.isSafeInteger(data.rupees))
+          return json({ error: 'Invalid amount.' }, 400);
+        message = await store.verify(data.id, data.paise ?? data.rupees * 100);
         break;
       case 'approve':
         await store.approve(data);
@@ -80,8 +85,7 @@ export async function onRequest({ request, env }) {
       default:
         return json({ error: 'Unknown action.' }, 400);
     }
-    const page = Number.isSafeInteger(data.page) && data.page >= 0 && data.page <= 100000 ? data.page : 0;
-    return json({ ...(await report(env, page)), message, more });
+    return json({ ...(await report(env, page, data.filters)), message, more });
   } catch {
     return json(
       {

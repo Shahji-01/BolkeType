@@ -87,17 +87,108 @@ export async function reconcile(env, list = collections(env), now = Math.floor(D
   return { more };
 }
 
-export async function report(env, page = 0) {
+export async function report(env, page = 0, filters = {}) {
   const db = binding(env.DB);
   const sync = await progress(db);
+  const active = '(expires IS NULL OR expires>unixepoch())';
+  const istDay = 'CAST((expires-7776000+19800)/86400 AS INTEGER)';
+  const today = Math.floor((Date.now() / 1000 + 19800) / 86400);
+  const days = [7, 30, 90].includes(filters.days) ? filters.days : 30;
+  const trend = await db(
+    `SELECT ${istDay} AS day, sum(amount) AS total,count(*) AS count
+    FROM contributions WHERE amount IS NOT NULL AND expires>unixepoch() AND ${istDay}>=? GROUP BY 1 ORDER BY 1`,
+    today - days + 1,
+  );
+  const mix = await db(
+    `SELECT CASE WHEN amount IN(7100,29900,49900,111100) THEN amount ELSE 0 END AS tier,
+    sum(amount) AS total,count(*) AS count FROM contributions WHERE amount IS NOT NULL AND expires>unixepoch()
+    AND ${istDay}>=? GROUP BY 1 ORDER BY 2 DESC`,
+    today - days + 1,
+  );
   const [summary] = await db(`SELECT COUNT(amount) AS captures,coalesce(sum(amount),0) AS total,
     count(alias) AS sponsors, coalesce(sum(blocked),0) AS blocked,
     count(CASE WHEN amount=100 THEN 1 END) AS singles FROM contributions WHERE expires IS NULL OR expires>unixepoch()`);
+  const conditions = [active],
+    params = [];
+  const status = new Map([
+    ['verified', 'amount IS NOT NULL'],
+    ['blocked', 'blocked=1'],
+    ['sponsors', 'alias IS NOT NULL'],
+    ['singles', 'amount=100'],
+    ['eligible', 'amount>=111100 AND alias IS NULL'],
+  ]);
+  if (status.has(filters.status)) conditions.push(status.get(filters.status));
+  const search = String(filters.search || '')
+    .trim()
+    .slice(0, 80);
+  if (search) {
+    if (/^pay_[A-Za-z0-9]{1,64}$/.test(search)) {
+      conditions.push('reference=?');
+      params.push(await key(search));
+    } else if (/^\d{1,10}(\.\d{1,2})?$/.test(search)) {
+      conditions.push('amount=?');
+      params.push(Math.round(Number(search) * 100));
+    } else {
+      conditions.push('(instr(reference,lower(?))=1 OR instr(lower(alias),lower(?))>0)');
+      params.push(search, search);
+    }
+  }
+  if (filters.period === true) {
+    conditions.push(istDay + '>=?');
+    params.push(today - days + 1);
+  }
+  const where = conditions.join(' AND ');
+  const [{ matched }] = await db('SELECT count(*) AS matched FROM contributions WHERE ' + where, ...params);
+  const order = filters.sort === 'amount' ? 'amount DESC,expires DESC' : 'expires DESC';
   const rows = await db(
-    `SELECT substr(reference,1,10) AS ref, amount, blocked, alias, since,
-      expires-7776000 AS recorded FROM contributions WHERE expires IS NULL OR expires>unixepoch()
-      ORDER BY expires DESC,reference LIMIT 21 OFFSET ?`,
+    `SELECT substr(reference,1,12) AS ref, amount, blocked, alias, since,
+    expires-7776000 AS recorded FROM contributions WHERE ${where}
+    ORDER BY ${order},reference LIMIT 20 OFFSET ?`,
+    ...params,
     page * 20,
   );
-  return { summary, rows: rows.slice(0, 20), page, next: rows.length > 20, sync };
+  return { summary, rows, page, matched, next: (page + 1) * 20 < matched, sync, trend, mix, today, days };
+}
+
+// On-demand provider view. Never persist the original IDs or payer contact fields.
+export async function providerPage(env, page, until) {
+  const now = Math.floor(Date.now() / 1000);
+  const to = Number.isSafeInteger(until) && until <= now && until >= now - 86400 ? until : now;
+  const items = await collections(env)('payments', { from: to - 90 * 86400, to, count: 11, skip: page * 10 });
+  const list = items.slice(0, 10);
+  const hashes = await Promise.all(list.map((p) => key(p.id)));
+  const records = hashes.length
+    ? await binding(env.DB)(
+        'SELECT reference,amount,blocked,alias FROM contributions WHERE reference IN (' +
+          hashes.map(() => '?').join(',') +
+          ')',
+        ...hashes,
+      )
+    : [];
+  const rows = list.map((p, i) => {
+    const match = records.find((r) => r.reference === hashes[i]);
+    const verified = p.currency === 'INR' && captured(p, p.id, p.amount);
+    const state = match?.blocked
+      ? 'Blocked'
+      : verified
+        ? match?.amount === p.amount
+          ? 'Matched'
+          : 'Needs review'
+        : 'Excluded';
+    return {
+      id: p.id,
+      ref: hashes[i].slice(0, 12),
+      recorded: p.created_at,
+      amount: p.amount,
+      currency: p.currency,
+      method: p.method,
+      status: p.status,
+      fee: p.fee,
+      refunded: p.amount_refunded,
+      state,
+      alias: match?.alias,
+      verified,
+    };
+  });
+  return { rows, next: items.length > 10, page, until: to };
 }

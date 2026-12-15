@@ -1,0 +1,515 @@
+// This self-contained function is serialized into the nonce-protected document.
+export const mount = String.raw`function mount() {
+  const el = (id) => document.getElementById(id);
+  const text = (id, value) => {
+    el(id).textContent = value;
+  };
+  const node = (name, value = '') => {
+    const n = document.createElement(name);
+    n.textContent = value;
+    return n;
+  };
+  const fmt = (n, currency = 'INR') =>
+    Number.isFinite(n)
+      ? new Intl.NumberFormat('en-IN', {
+          style: 'currency',
+          currency,
+          minimumFractionDigits: n % 100 ? 2 : 0,
+        }).format(n / 100)
+      : '—';
+  const date = (t) =>
+    t
+      ? new Date(t * 1000).toLocaleString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          timeZone: 'Asia/Kolkata',
+        })
+      : '—';
+  const dayLabel = (d) =>
+    new Date(d * 86400000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  let token = '',
+    page = 0,
+    view = 'Overview',
+    timer,
+    toast,
+    busy = false,
+    until,
+    searchTimer,
+    summaryData;
+  const drawer = el('drawer');
+  const isProvider = () => view === 'Razorpay';
+  function message(value, error = false) {
+    const msg = el('msg');
+    clearTimeout(toast);
+    (drawer.open ? drawer : document.body).append(msg);
+    msg.hidden = !value;
+    msg.textContent = value;
+    msg.className = error ? 'error' : '';
+    if (value && !error)
+      toast = setTimeout(() => {
+        msg.hidden = true;
+      }, 4800);
+  }
+  function pair(parent, label, value) {
+    const div = node('div');
+    div.className = 'pair';
+    div.append(node('span', label), node('b', value));
+    parent.append(div);
+  }
+  function lock() {
+    token = '';
+    window.location.reload();
+  }
+  el('lock').onclick = lock;
+  window.addEventListener('pagehide', () => {
+    token = '';
+    el('app').hidden = true;
+    drawer.close();
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) lock();
+  });
+  function draw() {
+    if (!summaryData || view !== 'Overview') return;
+    const { trend, mix, today, days } = summaryData;
+    const series = Array.from({ length: days }, (_, i) => {
+      const day = today - days + i + 1;
+      return trend.find((d) => d.day === day) || { day, total: 0, count: 0 };
+    });
+    const total = series.reduce((s, d) => s + d.total, 0);
+    text('periodTotal', fmt(total));
+    text('periodCount', series.reduce((s, d) => s + d.count, 0) + ' captures');
+    const width = Math.max(240, el('chart').clientWidth),
+      base = 151,
+      span = width - 65;
+    const max = Math.max(100, ...series.map((r) => r.total));
+    const x = (i) => 53 + (i * span) / (days - 1),
+      y = (n) => base - (138 * n) / max;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    function shape(parent, tag, attrs, label = '') {
+      const n = document.createElementNS(svg.namespaceURI, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      n.textContent = label;
+      parent.append(n);
+      return n;
+    }
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Daily verified amounts in INR by record date');
+    const grad = shape(shape(svg, 'defs', {}), 'linearGradient', { id: 'wash', x1: 0, x2: 0, y1: 0, y2: 1 });
+    shape(grad, 'stop', { offset: '0%', 'stop-color': '#555be7', 'stop-opacity': '.31' });
+    shape(grad, 'stop', { offset: '100%', 'stop-color': '#555be7', 'stop-opacity': '.02' });
+    for (let k = 0; k <= 3; k++) {
+      const v = (max * k) / 3;
+      shape(svg, 'line', {
+        x1: 52,
+        x2: width - 10,
+        y1: y(v),
+        y2: y(v),
+        stroke: '#e9ecf3',
+        'stroke-dasharray': '4 3',
+      });
+      shape(
+        svg,
+        'text',
+        { x: 0, y: y(v) + 4 },
+        '₹' +
+          new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 }).format(v / 100),
+      );
+    }
+    const steps = width < 420 ? 3 : 5;
+    for (let i = 0; i <= steps; i++) {
+      const j = Math.round((i * (days - 1)) / steps);
+      shape(
+        svg,
+        'text',
+        { x: x(j), y: 174, 'text-anchor': i === steps ? 'end' : 'middle' },
+        dayLabel(series[j].day),
+      );
+    }
+    const line = series.map((r, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(r.total)).join(' ');
+    shape(svg, 'path', {
+      d: line + ' L' + x(days - 1) + ' ' + base + ' L53 ' + base + 'Z',
+      fill: 'url(#wash)',
+    });
+    shape(svg, 'path', {
+      d: line,
+      fill: 'none',
+      stroke: '#5055de',
+      'stroke-width': 2.5,
+      'stroke-linejoin': 'round',
+    });
+    series.forEach((r, i) => {
+      if (days <= 7 || r.total === max)
+        shape(svg, 'circle', {
+          cx: x(i),
+          cy: y(r.total),
+          r: 4,
+          fill: '#5055de',
+          stroke: 'white',
+          'stroke-width': 2,
+        });
+      const w = span / (days - 1);
+      const hit = shape(svg, 'rect', { x: x(i) - w / 2, width: w, y: 0, height: base, class: 'hit' });
+      hit.onpointerenter = hit.onclick = () =>
+        text('point', dayLabel(r.day) + ' · ' + fmt(r.total) + ' · ' + r.count + ' captures');
+    });
+    el('chart').replaceChildren(svg);
+    text('point', 'Daily totals by D1 record date · IST');
+    const box = el('mix');
+    box.replaceChildren();
+    if (!mix.length) box.append(node('p', 'No matching captures for this period.'));
+    for (const r of mix) {
+      pair(box, (r.tier ? fmt(r.tier) : 'Other amounts') + ' × ' + r.count, fmt(r.total));
+      const bar = node('progress');
+      bar.max = total;
+      bar.value = r.total;
+      bar.setAttribute('aria-label', fmt(r.total) + ' of ' + fmt(total));
+      box.append(bar);
+    }
+  }
+  window.addEventListener('resize', draw);
+  function overview(data) {
+    summaryData = data;
+    for (const k of ['captures', 'singles', 'sponsors']) text(k, data.summary[k]);
+    text('total', fmt(data.summary.total));
+    const streams = el('streams');
+    streams.replaceChildren();
+    const last = data.sync.length === 2 ? Math.min(...data.sync.map((s) => s.completed || 0)) : 0;
+    const fresh = last && Date.now() / 1000 - last < 7200;
+    const pending = data.sync.some((s) => s.end_at);
+    el('last').className = fresh && !pending ? 'fresh' : '';
+    text(
+      'last',
+      pending
+        ? 'Sync incomplete · Resume with Sync payments'
+        : last
+          ? (fresh ? 'Last sync through ' : 'Sync overdue · ') + date(last) + ' IST'
+          : 'No completed sync yet',
+    );
+    for (const s of data.sync)
+      pair(streams, s.source, s.end_at ? 'Resuming at ' + s.offset_n : date(s.completed) + ' IST');
+    pair(streams, 'Refund or dispute blocks', data.summary.blocked);
+    pair(streams, 'Recorded ₹1 payments', data.summary.singles);
+    draw();
+  }
+  function filters() {
+    return {
+      days: Number(el('period').value || el('days').value),
+      period: Boolean(el('period').value),
+      status: el('status').value,
+      sort: el('sort').value,
+      search: el('search').value,
+    };
+  }
+  function renderTable(data) {
+    page = data.page;
+    const provider = isProvider(),
+      home = view === 'Overview';
+    const cols = provider
+      ? ['Payment ID', 'Created · IST', 'Amount', 'Method', 'Razorpay', 'Ledger']
+      : ['Reference', 'Recorded · IST', 'Amount', 'Sponsor', 'Status'];
+    el('columns').replaceChildren();
+    const head = el('columns').insertRow();
+    for (const c of cols) head.append(node('th', c));
+    const rows = el('rows');
+    rows.replaceChildren();
+    const records = home ? data.rows.slice(0, 6) : data.rows;
+    for (const r of records) {
+      const row = rows.insertRow(),
+        btn = node('button', r.id || r.ref);
+      btn.onclick = () => manage(r);
+      btn.title = 'View details';
+      row.insertCell().append(btn);
+      const state = r.state || (r.blocked ? 'Blocked' : r.amount ? 'Verified' : 'Credit only');
+      for (const value of [
+        date(r.recorded),
+        fmt(r.amount, r.currency),
+        ...(provider
+          ? [r.method || '—', r.refunded ? 'Refunded ' + fmt(r.refunded, r.currency) : r.status]
+          : [r.alias || '—']),
+      ])
+        row.insertCell().textContent = value;
+      const tag = node('span', state);
+      tag.className =
+        'tag ' +
+        (['Blocked', 'Needs review'].includes(state)
+          ? 'warn'
+          : ['Excluded', 'Credit only'].includes(state)
+            ? 'neutral'
+            : '');
+      row.insertCell().append(tag);
+    }
+    if (!records.length) {
+      const cell = rows.insertRow().insertCell();
+      cell.colSpan = cols.length;
+      cell.textContent = 'No matching payments.';
+    }
+    const start = page * (provider ? 10 : 20);
+    text(
+      'page',
+      (records.length ? start + 1 + '–' + (start + records.length) : '0') +
+        (provider ? ' · Last 90 days' : ' of ' + data.matched),
+    );
+    el('prev').hidden = el('next').hidden = home;
+    el('all').hidden = !home;
+    el('prev').disabled = !page;
+    el('next').disabled = !data.next;
+  }
+  function edit() {
+    const action = el('action').value,
+      approve = action === 'approve';
+    el('listing').hidden = !approve;
+    for (const input of el('listing').querySelectorAll('input')) {
+      input.disabled = !approve;
+      input.required = approve;
+    }
+    el('amount').hidden = el('rupees').disabled = action === 'remove';
+    el('rupees').min = approve ? 1111 : 0.01;
+    el('rupees').step = approve ? 1 : 0.01;
+    text('submit', el('action').selectedOptions[0].textContent);
+  }
+  function manage(r) {
+    el('manage').reset();
+    message('');
+    const box = el('detail');
+    box.replaceChildren();
+    text('drawerTitle', r ? 'Payment details' : 'Manage a payment');
+    if (r) {
+      pair(box, 'D1 reference', r.ref);
+      pair(box, r.id ? 'Created · IST' : 'Recorded · IST', date(r.recorded));
+      pair(box, 'Amount', fmt(r.amount, r.currency));
+      if (r.id) {
+        pair(box, 'Razorpay', r.status);
+        pair(box, 'Ledger', r.state);
+        pair(box, 'Payment method', r.method || '—');
+        pair(box, 'Fee', fmt(r.fee, r.currency));
+        pair(box, 'Refunded', fmt(r.refunded, r.currency));
+        el('pid').value = r.id;
+      } else
+        box.append(
+          node(
+            'p',
+            'For changes, enter the original payment ID from Razorpay. The shortened reference is private to this ledger.',
+          ),
+        );
+      if (r.blocked || r.state === 'Blocked')
+        box.append(node('p', 'Blocked after a refund or dispute. Review in Razorpay.'));
+      if (r.alias) {
+        pair(box, 'Public name', r.alias);
+        el('alias').value = r.alias;
+      }
+      if (r.amount) el('rupees').value = r.amount / 100;
+    }
+    el('manage').hidden = !!(r?.blocked || r?.state === 'Blocked' || (r?.id && !r.verified));
+    edit();
+    drawer.showModal();
+  }
+  el('action').onchange = edit;
+  el('manageBtn').onclick = () => manage();
+  el('close').onclick = () => drawer.close();
+  drawer.onclose = () => {
+    el('manage').reset();
+    el('detail').replaceChildren();
+  };
+  async function request(payload) {
+    const res = await fetch(window.location.pathname, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(30000),
+    });
+    if (res.status === 401 && !el('app').hidden) lock();
+    const data = await res.json();
+    if (!res.ok) throw Error(data.error || 'Request failed.');
+    return data;
+  }
+  function configure() {
+    const home = view === 'Overview',
+      provider = isProvider();
+    text('heading', view);
+    document
+      .querySelectorAll('nav button')
+      .forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    el('overview').hidden = !home;
+    el('activity').hidden = view !== 'Activity';
+    el('ledger').hidden = view === 'Activity';
+    el('filters').hidden = home || provider;
+    el('download').hidden = provider;
+    text(
+      'tableTitle',
+      home
+        ? 'Recent payments'
+        : provider
+          ? 'Razorpay transactions'
+          : view === 'Sponsors'
+            ? 'Sponsor directory'
+            : view === 'Exceptions'
+              ? 'Refund and dispute blocks'
+              : 'Payment ledger',
+    );
+    text(
+      'caption',
+      provider
+        ? 'Live provider records, newest first. Open an ID to compare fees, refunds and D1 status.'
+        : view === 'Exceptions'
+          ? 'Blocked references are retained. Original amounts and names are cleared. See Razorpay for exact refund amounts.'
+          : view === 'Sponsors'
+            ? 'Only explicitly approved names are public. Search by name or payment ID.'
+            : 'Select a reference to view details or manage a payment.',
+    );
+  }
+  async function run(action = 'report', fields = {}) {
+    if (busy) return;
+    clearTimeout(searchTimer);
+    busy = true;
+    const controls = [
+      ...document.querySelectorAll('button:not(#lock):not(#close),input:not(#search),select'),
+    ].filter((b) => !b.disabled);
+    controls.forEach((b) => (b.disabled = true));
+    clearTimeout(timer);
+    timer = setTimeout(lock, 15 * 60 * 1000);
+    let result,
+      provider,
+      notice = '';
+    const filter = filters();
+    message(action === 'sync' ? 'Checking payments and refunds…' : '');
+    try {
+      if (action === 'export') {
+        const lines = [['Reference', 'Recorded UTC', 'INR', 'Sponsor', 'Status']];
+        const clean = (value) =>
+          '"' +
+          String(value)
+            .replace(/^[=+@\-\t\r]/, "'$&")
+            .replaceAll('"', '""') +
+          '"';
+        for (let n = 0; n < 50; n++) {
+          const batch = await request({ action: 'report', filters: filter, page: n });
+          if (batch.matched > 1000) throw Error('Narrow your filters to 1,000 records or fewer.');
+          for (const r of batch.rows)
+            lines.push([
+              r.ref,
+              r.recorded ? new Date(r.recorded * 1000).toISOString() : '',
+              r.amount ? r.amount / 100 : '',
+              r.alias || '',
+              r.blocked ? 'Blocked' : r.amount ? 'Verified' : 'Credit only',
+            ]);
+          if (!batch.next) break;
+        }
+        const link = node('a');
+        link.href = URL.createObjectURL(
+          new Blob([lines.map((line) => line.map(clean).join(',')).join('\r\n')], { type: 'text/csv' }),
+        );
+        link.download = 'bolke-ledger.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+        message(lines.length - 1 + ' rows exported.');
+        return;
+      }
+      if (action !== 'provider') {
+        for (let i = 0; i < 24; i++) {
+          result = await request({ action, ...fields, filters: filter });
+          notice = result.message;
+          if (!result.more) break;
+          message('Syncing batch ' + (i + 2) + '…');
+        }
+        if (result.more) notice = 'Progress saved. Click Sync payments to continue.';
+        if (drawer.open) drawer.close();
+      }
+      if (isProvider()) provider = await request({ action: 'provider', page: fields.page || 0, until });
+      el('app').hidden = false;
+      el('login').hidden = true;
+      el('token').value = '';
+      if (provider) until = provider.until;
+      message(notice);
+    } catch (error) {
+      if (el('app').hidden) token = '';
+      message(error.message || 'Connection interrupted. Refresh and retry.', true);
+    } finally {
+      controls.forEach((b) => (b.disabled = false));
+      busy = false;
+      if (result) overview(result);
+      if (provider || (result && !isProvider())) renderTable(provider || result);
+      if (el('search').value !== filter.search && !el('filters').hidden)
+        searchTimer = setTimeout(() => run(), 300);
+    }
+  }
+  function navigate(target, stat) {
+    if (busy) return;
+    view = target;
+    page = 0;
+    until = undefined;
+    el('search').value = '';
+    el('sort').value = '';
+    el('period').value = '';
+    el('status').hidden = ['Sponsors', 'Exceptions'].includes(view);
+    el('status').value =
+      stat === 'singles'
+        ? 'singles'
+        : view === 'Sponsors'
+          ? 'sponsors'
+          : view === 'Exceptions'
+            ? 'blocked'
+            : ['total', 'captures'].includes(stat)
+              ? 'verified'
+              : '';
+    el('rows').replaceChildren();
+    el('columns').replaceChildren();
+    text('page', '');
+    el('next').disabled = el('prev').disabled = true;
+    configure();
+    window.scrollTo(0, 0);
+    run(isProvider() ? 'provider' : 'report');
+  }
+  document
+    .querySelectorAll('[data-view]')
+    .forEach((b) => (b.onclick = () => navigate(b.dataset.view, b.dataset.stat)));
+  el('enter').onsubmit = (e) => {
+    e.preventDefault();
+    token = el('token').value.trim();
+    el('token').value = '';
+    configure();
+    run();
+  };
+  el('refresh').onclick = () => {
+    until = undefined;
+    run();
+  };
+  el('sync').onclick = () => {
+    until = undefined;
+    run('sync');
+  };
+  el('days').onchange = () => run();
+  el('reset').onclick = () => navigate(view);
+  el('period').onchange = el('status').onchange = el('sort').onchange = () => run();
+  el('search').oninput = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => run(), 350);
+  };
+  el('prev').onclick = () => run(isProvider() ? 'provider' : 'report', { page: page - 1 });
+  el('next').onclick = () => run(isProvider() ? 'provider' : 'report', { page: page + 1 });
+  el('download').onclick = () => run('export');
+  el('manage').onsubmit = (e) => {
+    e.preventDefault();
+    const action = el('action').value;
+    if (action === 'remove' && !window.confirm('Remove this sponsor from the public wall?')) return;
+    const rupees = Number(el('rupees').value);
+    run(action, {
+      id: el('pid').value.trim(),
+      rupees,
+      paise: Math.round(rupees * 100),
+      ...(action === 'approve'
+        ? {
+            name: el('alias').value,
+            email: el('email').value,
+            consent: el('consent').checked,
+            pageConfirmed: el('confirmed').checked,
+          }
+        : {}),
+    });
+  };
+}`;
