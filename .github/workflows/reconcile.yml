@@ -25,7 +25,8 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import {setTimeout as pause} from 'node:timers/promises';
-          const endpoint='https://bolketype.shahji.dev/api/reconcile';
+          const endpoint='https://bolketype.pages.dev/api/reconcile';
+          const audience='https://bolketype.shahji.dev/api/reconcile';
           function fail(message) {
             console.log('::error::'+message);
             process.exit(1);
@@ -40,7 +41,7 @@ jobs:
               await pause(12000);
             }
           }
-          const tokenUrl=process.env.ACTIONS_ID_TOKEN_REQUEST_URL+'&audience='+encodeURIComponent(endpoint);
+          const tokenUrl=process.env.ACTIONS_ID_TOKEN_REQUEST_URL+'&audience='+encodeURIComponent(audience);
           for(let i=0;i<24;i++){
             stage='Requesting workflow identity';
             const token=await fetch(tokenUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error'});

@@ -2,6 +2,7 @@ import { binding } from '../../services/contributions/d1.mjs';
 import { ledger, razorpay } from '../../services/contributions/ledger.mjs';
 import { reconcile, report, providerPage } from '../../services/contributions/reconcile.mjs';
 import { dashboard } from '../../services/contributions/dashboard.mjs';
+import { inbox } from '../../services/contributions/inbox.mjs';
 
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -58,7 +59,10 @@ export async function onRequest({ request, env }) {
     const data = await request.json();
     const page = Number.isSafeInteger(data.page) && data.page >= 0 && data.page <= 100000 ? data.page : 0;
     const db = binding(env.DB);
-    const store = ledger(db, razorpay(env));
+    if (['inbox', 'resolve', 'reopen', 'deleteMessage'].includes(data.action)) {
+      return json(await inbox(env, page, data.action, data.id));
+    }
+    const store = ledger(db, (id) => razorpay(env)(id));
     let message = '';
     let more = false;
     switch (data.action) {

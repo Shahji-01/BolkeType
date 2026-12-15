@@ -1,4 +1,5 @@
 export const styles = `
+#messages article{padding:20px 0;border-top:1px solid #e3e7ef;overflow-wrap:anywhere}#messages p{white-space:pre-wrap;color:#171e32}#messages .actions{margin:12px 0}#messages a{margin-right:12px}
 *{box-sizing:border-box} [hidden]{display:none!important}
 :root{--ink:#171e32;--dim:#616c82;--line:#e3e7ef;--blue:#4649d9;--mint:#0e7860}
 body{margin:0;background:#f6f7fb;color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}

@@ -61,6 +61,12 @@ The site is static. Payment confirmation and publication are manual. Payment pro
 
 ### General feedback
 
+On bolketype.shahji.dev the contact form sends a private message to the [owner dashboard](https://bolketype.shahji.dev/api/admin) under **Inbox**. Configure the [owner token](CONTRIBUTIONS.md) to read and manage messages. The existing production D1 binding stores the message, topic and optional reply address for 90 days. The first request creates the inbox table. Direct submission requires PAYMENT_ENV=production. Email notifications are not sent. The owner can open a reply in their mail app. Treat reply addresses as unverified. Sponsor approval still requires a separate consent and payment check.
+
+The form acknowledges delivery only after D1 accepts it. Retrying a preserved draft after a lost response uses the same request ID. A daily keyed hash limits submissions to five per network address per UTC day, with a 500 message rolling daily cap. If the form is unavailable, users can copy the draft or contact bolketype@shahji.dev.
+
+### Desktop and other website builds
+
 The default contact action opens a prefilled GitHub issue. Confirm the repository accepts issues from your audience before public distribution. The topic and message are sent to GitHub when the user opens the draft. A public issue can expose the message after submission. URLs may also appear in browser history. The interface warns against sharing transcripts or sensitive data.
 
 For email drafts, set `email` to a public support address. No message is submitted automatically. The copy option works without any contact configuration.

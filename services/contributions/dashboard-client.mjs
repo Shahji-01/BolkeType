@@ -328,6 +328,32 @@ export const mount = String.raw`function mount() {
     if (!res.ok) throw Error(data.error || 'Request failed.');
     return data;
   }
+  function renderInbox(data) {
+    page=data.page;
+    text('mailTitle',data.open+' open · '+data.total+' website messages');
+    const list=el('messages');list.replaceChildren();
+    if(!data.messages.length)list.append(node('p','No messages here.'));
+    for(const m of data.messages){
+      const entry=node('article');
+      pair(entry,m.topic+' · '+(m.resolved?'Resolved':'Open'),date(m.created)+' IST');
+      entry.append(node('p',m.body));
+      const actions=node('div');actions.className='actions';
+      if(m.reply){
+        const link=node('a',m.reply+' ↗');
+        link.href='mailto:'+encodeURIComponent(m.reply).replace('%40','@')+'?subject='+encodeURIComponent('BolKe Type · '+m.topic);
+        actions.append(link);
+      }else actions.append(node('small','No reply address'));
+      const toggle=node('button',m.resolved?'Reopen':'Resolve');
+      toggle.onclick=()=>run(m.resolved?'reopen':'resolve',{id:m.id,page});
+      const remove=node('button','Delete');
+      remove.onclick=()=>{if(window.confirm('Permanently delete this message?'))run('deleteMessage',{id:m.id,page:data.messages.length===1?Math.max(0,page-1):page})};
+      actions.append(toggle,remove);entry.append(actions);list.append(entry);
+    }
+    el('older').disabled=!page;el('newer').disabled=!data.next;
+  }
+  el('older').onclick=()=>run('inbox',{page:page-1});
+  el('newer').onclick=()=>run('inbox',{page:page+1});
+  const context=el('context').textContent;
   function configure() {
     const home = view === 'Overview',
       provider = isProvider();
@@ -337,7 +363,11 @@ export const mount = String.raw`function mount() {
       .forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     el('overview').hidden = !home;
     el('activity').hidden = view !== 'Activity';
-    el('ledger').hidden = view === 'Activity';
+    const mail=view==='Inbox';
+    el('inbox').hidden=!mail;
+    el('health').hidden=el('sync').hidden=mail;
+    text('context',mail?'Support · Private messages':context);
+    el('ledger').hidden = view === 'Activity'||mail;
     el('filters').hidden = home || provider;
     el('download').hidden = provider;
     text(
@@ -373,12 +403,16 @@ export const mount = String.raw`function mount() {
     controls.forEach((b) => (b.disabled = true));
     clearTimeout(timer);
     timer = setTimeout(lock, 15 * 60 * 1000);
-    let result,
+    let mail,result,
       provider,
       notice = '';
     const filter = filters();
     message(action === 'sync' ? 'Checking payments and refunds…' : '');
     try {
+      if(view==='Inbox'){
+        mail=await request({action:action==='report'?'inbox':action,...fields});
+        return;
+      }
       if (action === 'export') {
         const lines = [['Reference', 'Recorded UTC', 'INR', 'Sponsor', 'Status']];
         const clean = (value) =>
@@ -432,6 +466,7 @@ export const mount = String.raw`function mount() {
     } finally {
       controls.forEach((b) => (b.disabled = false));
       busy = false;
+      if(mail)renderInbox(mail);
       if (result) overview(result);
       if (provider || (result && !isProvider())) renderTable(provider || result);
       if (el('search').value !== filter.search && !el('filters').hidden)
@@ -441,6 +476,7 @@ export const mount = String.raw`function mount() {
   function navigate(target, stat) {
     if (busy) return;
     view = target;
+    el('messages').replaceChildren();
     page = 0;
     until = undefined;
     el('search').value = '';

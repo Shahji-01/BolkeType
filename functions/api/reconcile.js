@@ -5,11 +5,16 @@ const issuer = 'https://token.actions.githubusercontent.com';
 const keys = createRemoteJWKSet(new globalThis.URL(issuer + '/.well-known/jwks'));
 const repository = 'Shahji-01/BolkeType';
 const audience = 'https://bolketype.shahji.dev/api/reconcile';
+const service = 'https://bolketype.pages.dev/api/reconcile';
 const response = (status) =>
   new globalThis.Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function onRequest({ request, env }) {
-  if (request.method !== 'POST' || request.url !== audience || env.PAYMENT_ENV !== 'production')
+  if (
+    request.method !== 'POST' ||
+    ![service, audience].includes(request.url) ||
+    env.PAYMENT_ENV !== 'production'
+  )
     return response(404);
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return response(401);

@@ -85,7 +85,7 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
         .setIssuer(issuer)
         .setAudience(origin + '/api/reconcile')
         .sign(privateKey);
-      return mf.dispatchFetch(origin + '/api/reconcile', {
+      return mf.dispatchFetch('https://bolketype.pages.dev/api/reconcile', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + jwt },
       });
@@ -95,6 +95,33 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.ok(!shell.includes('__name('));
     assert.ok(!shell.includes(token));
     assert.equal((await admin('report', {}, '')).status, 401);
+    const feedback = {
+      topic: 'Feedback',
+      message: 'Test <name> & detail',
+      reply: 'person@example.org',
+      id: globalThis.crypto.randomUUID(),
+    };
+    const submit = (data, source = origin) =>
+      mf.dispatchFetch(origin + '/api/feedback', {
+        method: 'POST',
+        headers: { Origin: source, 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.1' },
+        body: JSON.stringify(data),
+      });
+    assert.equal((await submit(feedback, 'https://example.org')).status, 403);
+    assert.equal((await submit({ ...feedback, message: '  ' })).status, 400);
+    assert.equal((await submit({ ...feedback, reply: 'bad' })).status, 400);
+    assert.equal((await submit(feedback)).status, 201);
+    assert.equal((await submit(feedback)).status, 200);
+    assert.equal((await admin('inbox', {}, '')).status, 401);
+    const received = await (await admin('inbox')).json();
+    assert.equal(received.open, 1);
+    assert.equal(received.messages[0].body, feedback.message);
+    assert.equal((await (await admin('resolve', { id: feedback.id })).json()).open, 0);
+    assert.equal((await (await admin('reopen', { id: feedback.id })).json()).open, 1);
+    for (let i = 0; i < 4; i++)
+      assert.equal((await submit({ ...feedback, id: globalThis.crypto.randomUUID() })).status, 201);
+    assert.equal((await submit({ ...feedback, id: globalThis.crypto.randomUUID() })).status, 429);
+    assert.equal((await (await admin('deleteMessage', { id: feedback.id })).json()).total, 4);
     assert.equal((await schedule('other')).status, 403);
     assert.equal((await schedule()).status, 204);
     assert.equal((await schedule()).status, 204);

@@ -111,6 +111,11 @@ export function SupportPanel({
   const [topic, select] = useState<(typeof topics)[number]>('Feedback'),
     [message, write] = useState(''),
     [notice, tell] = useState('');
+  const direct = !desktop && window.location.origin === 'https://bolketype.shahji.dev';
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const delivery = useRef<{ id: string; content: string } | null>(null);
+  const trap = useRef<HTMLInputElement>(null);
   const n = pick < 0 ? amount(custom) : gifts[pick][2];
   const target = paymentTarget(n);
   const mode = destination.checkoutMode;
@@ -193,6 +198,43 @@ export function SupportPanel({
   }
   async function contact() {
     const draft = { topic, message };
+    if (direct) {
+      if (sending || !message.trim()) return;
+      setSending(true);
+      tell('');
+      try {
+        const content = JSON.stringify({ ...draft, reply });
+        if (delivery.current?.content !== content) delivery.current = { content, id: crypto.randomUUID() };
+        const result = await fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'omit',
+          redirect: 'error',
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({ ...draft, reply, id: delivery.current.id, website: trap.current?.value }),
+        });
+        if (result.status === 429) {
+          tell('Message limit reached. Please try later or email bolketype@shahji.dev.');
+          return;
+        }
+        if (result.status === 400) {
+          tell('Check your reply email and message, then try again.');
+          return;
+        }
+        if (!result.ok || !(await result.json()).received) throw Error();
+        delivery.current = null;
+        write('');
+        setReply('');
+        tell('Message received. Thank you for contacting BolKe Type.');
+      } catch {
+        tell(
+          'Delivery couldn’t be confirmed. Retry here or email bolketype@shahji.dev. Your draft is still here.',
+        );
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     try {
       if (desktop) await window.gupshup.request('support.contact', draft);
       else window.open(contactURL(draft), '_blank', 'noopener,noreferrer');
@@ -387,6 +429,7 @@ export function SupportPanel({
           <label>
             Topic
             <select
+              disabled={sending}
               value={topic}
               onChange={(e) => {
                 select(e.target.value as typeof topic);
@@ -398,9 +441,30 @@ export function SupportPanel({
               ))}
             </select>
           </label>
+          {direct && (
+            <>
+              <label>
+                Reply email (optional)
+                <input
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  maxLength={254}
+                  disabled={sending}
+                  value={reply}
+                  onChange={(e) => {
+                    setReply(e.target.value);
+                    tell('');
+                  }}
+                />
+              </label>
+              <input ref={trap} type="hidden" name="website" />
+            </>
+          )}
           <label>
             Your message
             <textarea
+              disabled={sending}
               rows={5}
               maxLength={500}
               value={message}
@@ -420,14 +484,22 @@ export function SupportPanel({
           </label>
           <small>
             {message.length}/500 ·{' '}
-            {destination.email
-              ? 'Opens your email app for review.'
-              : 'Opens a draft on GitHub. Posted issues may be public.'}{' '}
+            {direct
+              ? 'Sent privately to the BolKe Type inbox. Include an email if you want a reply.'
+              : destination.email
+                ? 'Opens your email app for review.'
+                : 'Opens a draft on GitHub. Posted issues may be public.'}{' '}
             Leave out personal data, transcripts and keys.
           </small>
           <div className="support-actions">
-            <button className="support-action" disabled={!message.trim()}>
-              {destination.email ? 'Review email' : 'Review on GitHub'} ↗
+            <button className="support-action" disabled={sending || !message.trim()}>
+              {direct
+                ? sending
+                  ? 'Sending…'
+                  : 'Send message'
+                : destination.email
+                  ? 'Review email ↗'
+                  : 'Review on GitHub ↗'}
             </button>
             <button
               type="button"

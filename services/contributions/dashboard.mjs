@@ -8,6 +8,7 @@ const paths = {
   Sponsors: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M2 20a7 6 0 0 1 14 0 M18 7v6m-3-3h6',
   Exceptions: 'M12 3 2 21h20z M12 10v4m0 3v.2',
   Activity: 'M2 12h5l3-8 4 16 3-8h5',
+  Inbox: 'M3 5h18v14H3z M3 6l9 7 9-7',
   sync: 'M4 10a8 8 0 0 1 14-4l2 2 M20 3v5h-5 M20 14a8 8 0 0 1-14 4l-2-2 M4 21v-5h5',
   down: 'M12 3v12m-5-5 5 5 5-5 M4 16v5h16v-5',
   out: 'M10 4H4v16h6 M10 12h11l-4-4 M21 12l-4 4',
@@ -23,7 +24,7 @@ export function dashboard(nonce) {
 <form id="enter"><label>Admin token<input id="token" type="password" required autocomplete="off"></label><button class="primary">Open dashboard</button></form>
 <small>Private access · Your session expires after 15 minutes of inactivity.</small></section>
 <div id="app" hidden><aside>${brand}<small>Workspace</small>
-<nav>${['Overview', 'Payments', 'Razorpay', 'Sponsors', 'Exceptions', 'Activity'].map((k) => `<button data-view="${k}">${icon(k)}${k}</button>`).join('')}</nav>
+<nav>${['Overview', 'Payments', 'Razorpay', 'Sponsors', 'Exceptions', 'Activity', 'Inbox'].map((k) => `<button data-view="${k}">${icon(k)}${k}</button>`).join('')}</nav>
 <footer><small>External tools</small><a href="https://dashboard.razorpay.com/" target="_blank" rel="noreferrer">Razorpay settlements ↗</a>
 <a href="https://github.com/Shahji-01/BolkeType/actions/workflows/reconcile.yml" target="_blank" rel="noreferrer">Sync runs ↗</a>
 <button id="lock">${icon('out')} Sign out</button></footer></aside>
@@ -31,6 +32,8 @@ export function dashboard(nonce) {
 <header><div><small id="context">Merchant account &nbsp; / &nbsp; INR</small><h1 id="heading">Overview</h1></div>
 <div class="actions"><button id="refresh" title="Refresh records">Refresh</button><button id="sync" class="primary">${icon('sync')} Sync payments</button></div></header>
 <div id="health"><span id="last"></span><button data-view="Activity">View activity →</button></div>
+<section id="inbox" hidden><h2 id="mailTitle">Website messages</h2><p>Private submissions · Reply opens your email app. Messages expire after 90 days.</p>
+<div id="messages"></div><div class="actions"><button id="older">Previous</button><button id="newer">Next</button></div></section>
 <div id="overview">
 <div class="stats">${[
     ['total', 'Verified amount', 'Payments'],

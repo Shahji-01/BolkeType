@@ -1,18 +1,52 @@
 // Run against the production-configured local output. Intercept every browser request.
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const root = 'release/cloudflare';
 const origin = 'https://bolketype.shahji.dev';
 expect(JSON.parse(await readFile(root + '/_routes.json', 'utf8')).include).toEqual(['/api/*']);
 const browser = await chromium.launch({ channel: 'chrome' });
+const token = 'local-test'.repeat(5);
+const mf = new Miniflare(
+  convertV4MiniflareOptions({
+    modules: true,
+    scriptPath: '.local/cf-worker/index.js',
+    compatibilityDate: '2026-01-01',
+    d1Databases: ['DB'],
+    bindings: { PAYMENT_ENV: 'production', BOLKE_ADMIN_TOKEN: token },
+    outboundService: () => {
+      throw Error('Unexpected provider request');
+    },
+  }),
+);
 try {
+  const db = await mf.getD1Database('DB');
+  for (const sql of (await readFile('migrations/0001_contributions.sql', 'utf8'))
+    .split(';')
+    .filter((t) => t.trim()))
+    await db.prepare(sql).run();
   const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce' });
   page.setDefaultTimeout(6000);
   let calls = 0;
+  let attempts = 0;
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
+    if (['/api/feedback', '/api/admin'].includes(url.pathname)) {
+      const req = route.request();
+      const result = await mf.dispatchFetch(req.url(), {
+        method: req.method(),
+        headers: { ...req.headers(), 'cf-connecting-ip': '192.0.2.1' },
+        body: req.postData() ?? undefined,
+      });
+      if (url.pathname === '/api/feedback' && ++attempts === 1) return route.abort();
+      return route.fulfill({
+        status: result.status,
+        headers: Object.fromEntries(result.headers),
+        body: await result.text(),
+      });
+    }
     if (url.pathname === '/api/sponsors') {
       calls++;
       return route.fulfill({ json: [{ name: 'Sponsor Example', since: 2026 }] });
@@ -40,7 +74,28 @@ try {
   }
   await page.locator('#support-root a[href="refunds.html"]').click();
   await expect(page.locator('h1')).toHaveText('Refunds and cancellations');
+  await page.goto(origin + '/#support');
+  const message = page.locator('#support-root textarea');
+  const send = page.getByRole('button', { name: 'Send message', exact: true });
+  await message.fill('Private question <sample>');
+  await page.getByPlaceholder('you@example.com').fill('visitor@example.org');
+  await send.click();
+  await expect(page.getByText(/Delivery couldn’t be confirmed/)).toBeVisible();
+  await expect(message).toHaveValue('Private question <sample>');
+  await send.click();
+  await expect(page.getByText(/Message received/)).toBeVisible();
+  await expect(message).toHaveValue('');
+  await page.goto(origin + '/api/admin');
+  await page.fill('#token', token);
+  await page.click('#enter button');
+  await page.click('nav [data-view="Inbox"]');
+  await expect(page.locator('#messages article')).toHaveCount(1);
+  await expect(page.locator('#messages')).toContainText('Private question <sample>');
+  await page.getByRole('button', { name: 'Resolve', exact: true }).click();
+  await expect(page.locator('#mailTitle')).toContainText('0 open');
+  console.log('Feedback through the compiled Worker, failed response, deduplicated retry and inbox passed.');
   console.log('Lazy sponsor wall, five hosted destinations and refund policy passed.');
 } finally {
   await browser.close();
+  await mf.dispose();
 }
