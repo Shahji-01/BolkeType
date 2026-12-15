@@ -1,0 +1,45 @@
+name: Reconcile contributions
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/reconcile.yml'
+      - 'services/contributions/reconcile.mjs'
+      - 'functions/api/reconcile.js'
+permissions:
+  id-token: write
+concurrency:
+  group: contribution-reconciliation
+  cancel-in-progress: false
+jobs:
+  reconcile:
+    if: github.repository_id == '1495907525' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Request bounded reconciliation in Pages
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {setTimeout as pause} from 'node:timers/promises';
+          const endpoint='https://bolketype.shahji.dev/api/reconcile';
+          const tokenUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          tokenUrl.searchParams.set('audience',endpoint);
+          for(let i=0;i<24;i++){
+            const token=await fetch(tokenUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error'});
+            if(!token.ok) throw Error('Unable to obtain workflow identity');
+            const {value}=await token.json();
+            const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value},redirect:'manual',signal:AbortSignal.timeout(30000)});
+            if(result.status===204)process.exit(0);
+            if(result.status===202){await pause(1500);continue;}
+            if(process.env.GITHUB_EVENT_NAME==='push' && i<12 && [200,404,405,502,503].includes(result.status)){
+              await pause(15000);
+              continue;
+            }
+            throw Error('Reconciliation returned HTTP '+result.status);
+          }
+          throw Error('Sync incomplete. Next run resumes from the saved cursor.');
+          JS

@@ -1,0 +1,94 @@
+import { binding } from '../../services/contributions/d1.mjs';
+import { ledger, razorpay } from '../../services/contributions/ledger.mjs';
+import { reconcile, report } from '../../services/contributions/reconcile.mjs';
+import { dashboard } from '../../services/contributions/dashboard.mjs';
+
+const headers = {
+  'Cache-Control': 'private, no-store',
+  'X-Robots-Tag': 'noindex, nofollow',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+};
+const json = (data, status = 200) => globalThis.Response.json(data, { headers, status });
+const domains = ['https://bolketype.shahji.dev', 'https://admin.bolketype.shahji.dev'];
+const tokenFormat = /^[A-Za-z0-9_-]{43,128}$/;
+export async function onRequest({ request, env }) {
+  const url = new globalThis.URL(request.url);
+  if (
+    env.PAYMENT_ENV !== 'production' ||
+    !domains.includes(url.origin) ||
+    !tokenFormat.test(env.BOLKE_ADMIN_TOKEN || '')
+  )
+    return json({ error: 'Dashboard unavailable.' }, 404);
+  if (request.method === 'GET') {
+    const nonce = globalThis.crypto.randomUUID();
+    return new globalThis.Response(dashboard(nonce), {
+      headers: {
+        ...headers,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy':
+          "default-src 'none'; script-src 'nonce-" +
+          nonce +
+          "'; style-src 'nonce-" +
+          nonce +
+          "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      },
+    });
+  }
+  if (
+    request.method !== 'POST' ||
+    request.headers.get('Origin') !== url.origin ||
+    request.headers.get('Content-Type') !== 'application/json'
+  )
+    return json({ error: 'Invalid request.' }, 403);
+  const auth = request.headers.get('Authorization') || '';
+  const enc = new globalThis.TextEncoder();
+  const digest = (text) => globalThis.crypto.subtle.digest('SHA-256', enc.encode(text));
+  if (
+    !auth.startsWith('Bearer ') ||
+    !tokenFormat.test(auth.slice(7)) ||
+    !globalThis.crypto.subtle.timingSafeEqual(
+      await digest(auth.slice(7)),
+      await digest(env.BOLKE_ADMIN_TOKEN),
+    )
+  )
+    return json({ error: 'Check your admin token.' }, 401);
+  try {
+    const data = await request.json();
+    const db = binding(env.DB);
+    const store = ledger(db, razorpay(env));
+    let message = '';
+    let more = false;
+    switch (data.action) {
+      case 'report':
+        break;
+      case 'sync':
+        ({ more } = await reconcile(env));
+        message = more ? 'Syncing the next batch…' : 'Payments and refunds checked.';
+        break;
+      case 'verify':
+        message = await store.verify(data.id, data.rupees * 100);
+        break;
+      case 'approve':
+        await store.approve(data);
+        message = 'Sponsor published.';
+        break;
+      case 'remove':
+        message = (await store.remove(data.id)) ? 'Listing removed.' : 'No active listing found.';
+        break;
+      default:
+        return json({ error: 'Unknown action.' }, 400);
+    }
+    const page = Number.isSafeInteger(data.page) && data.page >= 0 && data.page <= 100000 ? data.page : 0;
+    return json({ ...(await report(env, page)), message, more });
+  } catch {
+    return json(
+      {
+        error:
+          'Could not complete that request. Check the payment details, Razorpay credentials and D1 binding, then refresh.',
+      },
+      503,
+    );
+  }
+}

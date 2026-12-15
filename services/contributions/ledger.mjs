@@ -3,18 +3,17 @@ const aliasPattern = /^[\p{L}\p{M}\p{N} .'’&_-]{1,48}$/u;
 const minimum = 111100;
 const encoder = new globalThis.TextEncoder();
 const subtle = globalThis.crypto.subtle;
-async function key(id) {
+export async function key(id) {
   if (!idPattern.test(id)) throw Error('Invalid payment reference');
   const digest = await subtle.digest('SHA-256', encoder.encode(id));
   return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-export function razorpay(env, request = fetch) {
+function client(env, request) {
   const { RAZORPAY_KEY_ID: user, RAZORPAY_KEY_SECRET: secret } = env;
   if (!user?.startsWith('rzp_live_') || !secret) throw Error('Live Razorpay configuration required');
-  return async (id) => {
-    if (!idPattern.test(id)) throw Error('Invalid payment reference');
-    const response = await request('https://api.razorpay.com/v1/payments/' + id, {
+  return async (path) => {
+    const response = await request('https://api.razorpay.com/v1/' + path, {
       headers: { Authorization: 'Basic ' + globalThis.btoa(user + ':' + secret) },
       signal: AbortSignal.timeout(3000),
       redirect: 'manual',
@@ -24,7 +23,26 @@ export function razorpay(env, request = fetch) {
   };
 }
 
-function captured(p, id, amount) {
+export function razorpay(env, request = fetch) {
+  const get = client(env, request);
+  return async (id) => {
+    if (!idPattern.test(id)) throw Error('Invalid payment reference');
+    return get('payments/' + id);
+  };
+}
+
+export function collections(env, request = fetch) {
+  const get = client(env, request);
+  return async (source, params) => {
+    if (!['payments', 'refunds'].includes(source)) throw Error('Unknown collection');
+    const data = await get(source + '?' + new URLSearchParams(params));
+    if (!Array.isArray(data.items) || data.items.length !== data.count || data.count > params.count)
+      throw Error('Incomplete provider response');
+    return data.items;
+  };
+}
+
+export function captured(p, id, amount) {
   return (
     p.id === id &&
     p.currency === 'INR' &&
@@ -45,6 +63,11 @@ export async function expire(db) {
   );
   await db('DELETE FROM contributions WHERE expires IS NOT NULL AND expires<=unixepoch() AND alias IS NULL');
 }
+
+export const insertCapture =
+  'INSERT INTO contributions(reference,amount,expires) VALUES(?,?,unixepoch()+7776000) ON CONFLICT(reference) DO NOTHING';
+export const blockPayment =
+  'INSERT INTO contributions(reference,blocked) VALUES(?,1) ON CONFLICT(reference) DO UPDATE SET blocked=1,amount=NULL,expires=NULL,alias=NULL,since=NULL WHERE blocked=0';
 
 export function ledger(db, lookup) {
   return {
@@ -68,18 +91,11 @@ export function ledger(db, lookup) {
         throw Error('Capture not confirmed');
       }
       await expire(db);
-      await db(
-        'INSERT INTO contributions(reference,amount,expires) VALUES(?,?,unixepoch()+7776000) ON CONFLICT(reference) DO NOTHING',
-        ref,
-        amount,
-      );
+      await db(insertCapture, ref, amount);
       return this.status(id);
     },
     async revoke(id) {
-      await db(
-        'INSERT INTO contributions(reference,blocked) VALUES(?,1) ON CONFLICT(reference) DO UPDATE SET blocked=1,amount=NULL,expires=NULL,alias=NULL,since=NULL',
-        await key(id),
-      );
+      await db(blockPayment, await key(id));
     },
     async remove(id) {
       const ref = await key(id);

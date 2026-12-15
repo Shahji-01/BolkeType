@@ -26,6 +26,22 @@ Hosted payments work independently. Until verification is confirmed, check Trans
 
 The webhook checks the signature, merchant and payment details. A hashed reference and amount are retained for 90 days. Processed refunds including partial refunds and disputes remove listings and block replay. Blocked references persist. Review resolved disputes manually.
 
+## Owner dashboard
+
+Set the Production-only encrypted Pages secret `BOLKE_ADMIN_TOKEN` to a unique password-manager-generated 48-character random alphanumeric value. Keep it separate from all provider credentials. Redeploy Pages after changing it. With the secret absent, the route returns 404. Open [the owner dashboard](https://bolketype.shahji.dev/api/admin) in a private browser window and enter that value. The sign-in page is public when enabled. Only the owner token grants access to data and changes. Requests use HTTPS, the token stays in page memory and the session clears after 15 minutes without a dashboard request. To revoke access rotate the secret and redeploy.
+
+Use **Sync payments** to scan the merchant account and **Verify or recover** to check one Razorpay payment ID and the exact whole-rupee amount independently. Check the ₹1 counter after sync. To confirm specific payments, verify each ID separately. The table shows shortened hashes and when D1 recorded each payment. Blocked references represent refunded or disputed payments. The total covers recorded captures across the INR account and excludes blocked entries. It does not represent bank settlements or net revenue.
+
+**Publish or rename sponsor** requires the private request, email match, consent, page check and at least ₹1,111. **Remove sponsor** takes the original payment ID. The dashboard never initiates charges or refunds. Keep the dashboard off shared screens and sign out when finished.
+
+## Automatic reconciliation
+
+The [Reconcile contributions workflow](https://github.com/Shahji-01/BolkeType/actions/workflows/reconcile.yml) runs hourly at minute 17 UTC, when its implementation changes on main, or via Run workflow on main. The standard runner uses GitHub OIDC. Only the pinned repository and workflow on main can invoke the sync route. It receives an empty status response. GitHub gets no Razorpay or D1 credentials. The dashboard secret is independent. The public Pages URL is unchanged and no extra DNS, Cron Worker or paid service is needed. Keep GitHub Actions enabled. GitHub may delay jobs or disable public schedules after prolonged repository inactivity. Monitor the last completed checks in the dashboard.
+
+The first run covers the previous seven days of payments and refunds. Subsequent runs overlap seven days and extend back across longer interruptions up to 90 days. The Worker creates a small D1 cursor table on first use. Each call processes at most ten records per stream. The workflow resumes interrupted scans from the last committed batch and stops after 24 calls per run. Large backlogs may need additional runs. Captures are checked against the Razorpay API and read back from D1. Only payment hashes, original amounts, expiry and explicitly approved public credits are retained in the ledger. Processed partial or full refunds revoke credit. Keep dispute webhooks enabled and check missed disputes manually. Never put payment IDs, emails, keys or webhook contents in GitHub Actions inputs or logs.
+
+For a failed run check Cloudflare Pages deployment status and the production D1 binding, API keys and outbound API access. Then run the workflow again. The workflow can only access the account configured in Pages. A successful run indicates that the returned batches were processed. Confirm specific IDs privately before closing an incident.
+
 ## Manage sponsor requests
 
 The private inbox is the review queue. Confirm the requester's checkout mailbox, explicit consent to the exact alias, payment ID, date, amount, project page and absence of disputes. Decline inappropriate requests privately. Never use a screenshot alone as proof.
