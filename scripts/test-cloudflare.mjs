@@ -1,7 +1,7 @@
 // Run against the production-configured local output. Intercept every browser request.
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
 
 const root = 'release/cloudflare';
 const origin = 'https://bolketype.shahji.dev';
@@ -14,8 +14,20 @@ const mf = new Miniflare(
     scriptPath: '.local/cf-worker/index.js',
     compatibilityDate: '2026-01-01',
     d1Databases: ['DB'],
-    bindings: { PAYMENT_ENV: 'production', BOLKE_ADMIN_TOKEN: token },
-    outboundService: () => {
+    bindings: {
+      PAYMENT_ENV: 'production',
+      BOLKE_ADMIN_TOKEN: token,
+      BREVO_API_KEY: 'fixture',
+      SUPPORT_ALERT_FROM: 'support@example.org',
+      SUPPORT_ALERT_EMAIL: 'owner@gmail.com',
+    },
+    outboundService: async (req) => {
+      if (req.url === 'https://api.brevo.com/v3/smtp/email') {
+        const payload = await req.json();
+        if (payload.to[0].email === 'visitor@example.org')
+          expect(payload.htmlContent).toContain('Thank you, Sia!');
+        return Response.json({ messageId: 'test' }, { status: 201 });
+      }
       throw Error('Unexpected provider request');
     },
   }),
@@ -101,6 +113,17 @@ try {
   await expect(page.locator('#messages')).toContainText('Private question <sample>');
   await expect(page.locator('#messages')).toContainText('Sia Rao');
   await expect(page.locator('#messages a')).toHaveAttribute('href', /^mailto:visitor@example\.org\?/);
+  await page.getByRole('button', { name: 'Branded reply' }).click();
+  await expect(page.locator('#recipient')).toHaveValue('visitor@example.org');
+  await page.locator('#letter').fill('Thank you, Sia!');
+  await page.getByRole('button', { name: 'Review email' }).click();
+  await expect(page.locator('#mailBody')).toContainText('Thank you, Sia!');
+  await page.locator('#sendMail').click();
+  await expect(page.locator('#msg')).toHaveText('Email accepted by Brevo.');
+  await page.locator('#compose').click();
+  await page.locator('#kind').selectOption('consent');
+  await expect(page.locator('#letter')).toHaveValue(/sponsor wall/);
+  await page.locator('#dismissMail').click();
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect(page.locator('#mailTitle')).toContainText('0 open');
   await page.goto(pagesOrigin + '/#support');

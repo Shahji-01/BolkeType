@@ -3,6 +3,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
+import { customerEmail } from './support-email.mjs';
+
+test('Public email templates keep owner controls private and escape editable text', () => {
+  for (const kind of ['reply', 'thanks', 'consent', 'published', 'refund']) {
+    const mail = customerEmail({ kind, name: '<Sia>', body: 'A & B\n<test>' });
+    assert.ok(mail.htmlContent.includes('&lt;Sia&gt;'));
+    assert.ok(mail.htmlContent.includes('A &amp; B<br>&lt;test&gt;'));
+    assert.ok(mail.textContent.includes('A & B\n<test>'));
+    assert.ok(!JSON.stringify(mail).includes('/api/admin'));
+  }
+});
 
 const origin = 'https://bolketype.shahji.dev';
 const token = 'fixture'.repeat(8);
@@ -152,7 +163,8 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal(alerts[0].body.headers.idempotencyKey, feedback.id);
     assert.ok(alerts[0].body.textContent.includes(feedback.message));
     assert.ok(alerts[0].body.textContent.includes(feedback.name));
-    assert.equal(alerts[0].body.htmlContent, undefined);
+    assert.ok(alerts[0].body.htmlContent.includes('Test &lt;name&gt; &amp; detail<br>Second line'));
+    assert.ok(alerts[0].body.htmlContent.includes(' IST'));
     assert.equal((await (await admin('inbox')).json()).messages[0].alert, 'Pending');
     await db.prepare('UPDATE brevo_alerts SET attempted=unixepoch()-360').run();
     const retry = await schedule();
@@ -259,6 +271,27 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal((await (await admin('report', { page: 1 })).json()).rows.length, 1);
     assert.equal((await admin('verify', { id: 'pay_One', rupees: 1 })).status, 200);
     assert.equal((await report()).summary.singles, 2);
+    const draft = {
+      id: globalThis.crypto.randomUUID(),
+      kind: 'consent',
+      name: 'Asha',
+      to: 'asha@example.org',
+      body: 'Hello <script> {{ contact }}',
+    };
+    assert.equal((await admin('sendEmail', draft, '')).status, 401);
+    assert.equal((await admin('sendEmail', draft)).status, 400);
+    assert.equal((await admin('reviewEmail', draft)).status, 200);
+    assert.equal(
+      alerts.some((a) => a.body.to[0].email === draft.to),
+      false,
+    );
+    assert.equal((await admin('sendEmail', { ...draft, confirmed: true })).status, 200);
+    assert.equal((await admin('sendEmail', { ...draft, confirmed: true })).status, 400);
+    const sent = alerts.filter((a) => a.body.to[0].email === draft.to);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body.replyTo.email, 'support@example.org');
+    assert.ok(sent[0].body.htmlContent.includes('Hello &lt;script&gt;'));
+    assert.ok(!sent[0].body.htmlContent.includes('/api/admin'));
   } finally {
     await mf.dispose();
   }

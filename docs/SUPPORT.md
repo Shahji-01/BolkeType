@@ -14,6 +14,12 @@ Submit a fresh test message using a second address you control. In the private d
 
 The Worker creates the delivery table automatically. The hourly reconciliation workflow retries up to four queued alerts per call for up to 48 hours, skipping resolved and deleted messages. The Worker reserves up to 300 distinct messages per rolling 24 hours. Other use of the same Brevo account also consumes quota. HTTP 429 and server errors trigger retries. Check Brevo logs for unconfirmed sends before responding through the dashboard. A timeout may occur after an email has already been accepted, so these sends are held for manual review.
 
+## Branded customer and sponsor emails
+
+Open **Inbox → Branded reply** to fill in a visitor’s name and address, or **Inbox → Write email** for a new message. Select a support reply, thank-you, sponsor permission, sponsor publication or refund update. Verify the recipient and the facts before choosing **Review email → Confirm and send**. The review displays the text version. Brevo sends both HTML and plain text. The dashboard shares the daily alert budget, retains delivery metadata only and never automatically sends customer messages.
+
+Check that `SUPPORT_ALERT_FROM` can receive replies through your mailbox or forwarding rule. Domain authentication alone does not set up incoming mail. Gmail’s native Reply uses your own Gmail formatting. Razorpay issues its own receipts. The email controls do not change payments or sponsor listings.
+
 ## Razorpay for Windows and the website
 
 For Cloudflare Pages production use [the live operations guide](CONTRIBUTIONS.md). The local simulation, packaged app and GitHub Pages builds use the separate settings below.

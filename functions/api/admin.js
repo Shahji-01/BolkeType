@@ -3,6 +3,7 @@ import { ledger, razorpay } from '../../services/contributions/ledger.mjs';
 import { reconcile, report, providerPage } from '../../services/contributions/reconcile.mjs';
 import { dashboard } from '../../services/contributions/dashboard.mjs';
 import { inbox } from '../../services/contributions/inbox.mjs';
+import { ownerMail } from '../../services/contributions/alerts.mjs';
 
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -57,6 +58,10 @@ export async function onRequest({ request, env }) {
     return json({ error: 'Check your admin token.' }, 401);
   try {
     const data = await request.json();
+    if (['reviewEmail', 'sendEmail'].includes(data.action)) {
+      const result = await ownerMail(env, data);
+      return json(result, result.error ? 400 : 200);
+    }
     const page = Number.isSafeInteger(data.page) && data.page >= 0 && data.page <= 100000 ? data.page : 0;
     const db = binding(env.DB);
     if (['inbox', 'resolve', 'reopen', 'deleteMessage'].includes(data.action)) {

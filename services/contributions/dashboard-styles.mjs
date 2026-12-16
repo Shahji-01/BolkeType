@@ -45,4 +45,7 @@ dialog{margin:auto 0 auto auto;height:100dvh;max-height:100dvh;width:min(445px,1
 @media(max-width:1080px){aside{width:180px;padding-inline:9px}main{margin-left:180px}.grid{grid-template-columns:minmax(0,1.45fr) minmax(225px,1fr)}.stats{gap:10px}.stats button{padding:13px}.stats span svg{display:none}}
 @media(max-width:900px){aside{position:static;width:auto;padding:14px 16px 6px}aside .brand{margin:0 0 10px}aside small,footer a{display:none}nav{display:flex;overflow:auto;gap:4px}nav button{padding:10px;width:auto}#lock{position:absolute;right:16px;top:8px;width:auto;margin:0;border:0}main{margin:0;padding:21px 16px}}
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr)}section{padding:15px}h1{font-size:25px}#last{font-size:12px}#msg{width:90%}td,th{padding-inline:8px}#filters select{flex:1}#health{gap:0}.pair{gap:4px}}
+#composer{width:min(540px,100%);overflow-wrap:anywhere}
+#letter{display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font:15px/1.55 Arial;color:var(--ink);resize:vertical}
+#mailBody{white-space:pre-wrap;background:#f3f6ff;padding:18px;border-radius:12px;color:var(--ink);font-size:15px;line-height:1.6}
 `;

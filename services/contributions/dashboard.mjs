@@ -32,7 +32,7 @@ export function dashboard(nonce) {
 <header><div><small id="context">Merchant account &nbsp; / &nbsp; INR</small><h1 id="heading">Overview</h1></div>
 <div class="actions"><button id="refresh" title="Refresh records">Refresh</button><button id="sync" class="primary">${icon('sync')} Sync payments</button></div></header>
 <div id="health"><span id="last"></span><button data-view="Activity">View activity →</button></div>
-<section id="inbox" hidden><h2 id="mailTitle">Website messages</h2><p>Private submissions · Reply opens your email app. Messages expire after 90 days.</p>
+<section id="inbox" hidden><div class="row"><h2 id="mailTitle">Website messages</h2><button id="compose" class="primary">Write email</button></div><p>Use Branded reply to send through Brevo or click an address to use your email app. Messages expire after 90 days.</p>
 <div id="messages"></div><div class="actions"><button id="older">Previous</button><button id="newer">Next</button></div></section>
 <div id="overview">
 <div class="stats">${[
@@ -64,6 +64,16 @@ export function dashboard(nonce) {
 <div class="row" id="paging"><small id="page"></small><div class="actions"><button id="prev">Previous</button><button id="next">Next</button><button id="all" data-view="Payments">All payments →</button></div></div></section>
 <p class="note">Merchant-wide INR records · Includes other pages on this account. Totals exclude blocked records and do not represent settled funds.</p>
 </main></div>
+<dialog id="composer" aria-labelledby="composeTitle"><div class="row"><h2 id="composeTitle">Write email</h2><button id="dismissMail" aria-label="Close email">✕</button></div>
+<form id="draft" autocomplete="off">
+<label>Template<select id="kind"><option value="reply">Support reply</option><option value="thanks">Contributor thank-you</option><option value="consent">Sponsor permission</option><option value="published">Sponsor credit published</option><option value="refund">Refund update</option></select></label>
+<label>Recipient<input type="email" id="recipient" maxlength="254" required></label>
+<label>Name (optional)<input id="recipientName" maxlength="80"></label>
+<label>Message<textarea rows="9" id="letter" maxlength="3000" required></textarea></label>
+<p>Use a verified contact address. Sending an email does not publish a credit or issue a refund.</p>
+<button class="primary">Review email</button></form>
+<div id="mailReview" hidden><p id="mailTo"></p><h3 id="mailSubject"></h3><p id="mailBody"></p><div class="actions"><button id="editMail">Edit</button><button class="primary" id="sendMail">Confirm and send</button></div></div>
+<p id="mailNotice" role="status"></p></dialog>
 <dialog id="drawer"><div class="row"><h2 id="drawerTitle">Manage a payment</h2><button id="close" aria-label="Close">✕</button></div><div id="detail"></div>
 <form id="manage" autocomplete="off"><label>Action<select id="action"><option value="verify">Verify or recover</option><option value="approve">Publish or rename sponsor</option><option value="remove">Remove sponsor</option></select></label>
 <label>Original Razorpay payment ID<input id="pid" required pattern="pay_[A-Za-z0-9]{1,64}" placeholder="pay_…"></label>

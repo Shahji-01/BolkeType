@@ -328,6 +328,73 @@ export const mount = String.raw`function mount() {
     if (!res.ok) throw Error(data.error || 'Request failed.');
     return data;
   }
+  const composer=el('composer');
+  const suggestions={
+    reply:'',
+    thanks:'Thank you for helping keep BolKe Type free. Your support gives me more time to improve dictation and make Byte a little more helpful every day.',
+    consent:'Would you like a spot on the BolKe Type sponsor wall? Reply with the exact name you would like us to show and confirm that we may publish it. Your name will stay private unless you opt in.',
+    published:'Your name is now on the BolKe Type sponsor wall. Thank you for backing the project. If you would like your credit changed or removed, just reply.',
+    refund:'I’ve received your refund request and will review the payment details. I’ll follow up here once I have an update.'
+  };
+  let reviewed,reviewRequest;
+  function editMail(){
+    reviewed=null;
+    el('draft').hidden=false;
+    el('mailReview').hidden=true;
+    text('composeTitle','Write email');text('mailNotice','');
+  }
+  function compose(m={}){
+    editMail();
+    el('draft').reset();
+    el('recipient').value=m.reply||'';
+    el('recipientName').value=m.name||'';
+    composer.showModal();
+  }
+  el('compose').onclick=()=>compose();
+  el('dismissMail').onclick=()=>composer.close();
+  el('editMail').onclick=editMail;
+  let lastKind='reply';
+  composer.onclose=()=>{lastKind='reply';reviewed=null;reviewRequest=null;};
+  el('draft').oninput=()=>{reviewRequest=null;};
+  el('kind').onchange=()=>{
+    const letter=el('letter');
+    if(letter.value && letter.value!==suggestions[lastKind] && !window.confirm('Replace the current draft with this template?')){
+      el('kind').value=lastKind;return;
+    }
+    lastKind=el('kind').value;
+    letter.value=suggestions[lastKind];
+  };
+  el('draft').onsubmit=async e=>{
+    e.preventDefault();
+    const data={id:crypto.randomUUID(),kind:el('kind').value,to:el('recipient').value.trim(),name:el('recipientName').value.trim(),body:el('letter').value.trim()};
+    reviewRequest=data;
+    e.submitter.disabled=true;
+    try{
+      const result=await request({...data,action:'reviewEmail'});
+      if(!composer.open || reviewRequest!==data)return;
+      reviewed=data;
+      text('mailTo','To · '+data.to);text('mailSubject',result.subject);text('mailBody',result.preview);
+      text('composeTitle','Review email');text('mailNotice','Brevo will send this message with the BolKe Type header and a plain-text alternative.');
+      el('draft').hidden=true;el('mailReview').hidden=false;
+      el('sendMail').disabled=false;
+    }catch(error){if(reviewRequest===data)text('mailNotice',error.message);}
+    finally{e.submitter.disabled=false;}
+  };
+  el('sendMail').onclick=async()=>{
+    if(!reviewed)return;
+    const data=reviewed;
+    reviewed=null;
+    el('sendMail').disabled=true;
+    el('editMail').disabled=true;
+    el('dismissMail').disabled=true;
+    composer.oncancel=e=>e.preventDefault();
+    text('mailNotice','Sending…');
+    try{
+      await request({...data,action:'sendEmail',confirmed:true});
+      composer.close();message('Email accepted by Brevo.');
+    }catch(error){text('mailNotice',error.message+' Check Brevo before trying again.');}
+    finally{el('editMail').disabled=false;el('dismissMail').disabled=false;composer.oncancel=null;}
+  };
   function renderInbox(data) {
     page=data.page;
     text('mailTitle',data.open+' open · '+data.total+' website messages · Email alerts '+(data.alerts?'configured':'off'));
@@ -343,7 +410,9 @@ export const mount = String.raw`function mount() {
       if(m.reply){
         const link=node('a',m.reply+' ↗');
         link.href='mailto:'+encodeURIComponent(m.reply).replace('%40','@')+'?subject='+encodeURIComponent('BolKe Type · '+m.topic);
-        actions.append(link);
+        const branded=node('button','Branded reply');
+        branded.onclick=()=>compose(m);
+        actions.append(link,branded);
       }else actions.append(node('small','No reply address'));
       const toggle=node('button',m.resolved?'Reopen':'Resolve');
       toggle.onclick=()=>run(m.resolved?'reopen':'resolve',{id:m.id,page});
