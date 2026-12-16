@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { reconcile } from '../../services/contributions/reconcile.mjs';
+import { notify } from '../../services/contributions/alerts.mjs';
 
 const issuer = 'https://token.actions.githubusercontent.com';
 const keys = createRemoteJWKSet(new globalThis.URL(issuer + '/.well-known/jwks'));
@@ -9,7 +10,7 @@ const service = 'https://bolketype.pages.dev/api/reconcile';
 const response = (status) =>
   new globalThis.Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
 
-export async function onRequest({ request, env }) {
+export async function onRequest({ request, env, waitUntil }) {
   if (
     request.method !== 'POST' ||
     ![service, audience].includes(request.url) ||
@@ -38,6 +39,7 @@ export async function onRequest({ request, env }) {
     return response(401);
   }
   try {
+    waitUntil(notify(env));
     const { more } = await reconcile(env);
     return response(more ? 202 : 204);
   } catch {

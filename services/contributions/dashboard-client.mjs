@@ -330,13 +330,15 @@ export const mount = String.raw`function mount() {
   }
   function renderInbox(data) {
     page=data.page;
-    text('mailTitle',data.open+' open · '+data.total+' website messages');
+    text('mailTitle',data.open+' open · '+data.total+' website messages · Email alerts '+(data.alerts?'configured':'off'));
     const list=el('messages');list.replaceChildren();
     if(!data.messages.length)list.append(node('p','No messages here.'));
     for(const m of data.messages){
       const entry=node('article');
       pair(entry,m.topic+' · '+(m.resolved?'Resolved':'Open'),date(m.created)+' IST');
+      if(m.name)entry.append(node('strong',m.name));
       entry.append(node('p',m.body));
+      if(m.alert)entry.append(node('small','Email alert · '+m.alert));
       const actions=node('div');actions.className='actions';
       if(m.reply){
         const link=node('a',m.reply+' ↗');

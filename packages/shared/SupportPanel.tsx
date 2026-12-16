@@ -115,6 +115,7 @@ export function SupportPanel({
     !desktop &&
     ['https://bolketype.shahji.dev', 'https://bolketype.pages.dev'].includes(window.location.origin);
   const [reply, setReply] = useState('');
+  const [senderName, setSenderName] = useState('');
   const [sending, setSending] = useState(false);
   const delivery = useRef<{ id: string; content: string } | null>(null);
   const trap = useRef<HTMLInputElement>(null);
@@ -205,7 +206,8 @@ export function SupportPanel({
       setSending(true);
       tell('');
       try {
-        const content = JSON.stringify({ ...draft, reply });
+        const submission = { ...draft, reply: reply.trim(), name: senderName.trim() };
+        const content = JSON.stringify(submission);
         if (delivery.current?.content !== content) delivery.current = { content, id: crypto.randomUUID() };
         const result = await fetch('/api/feedback', {
           method: 'POST',
@@ -213,20 +215,21 @@ export function SupportPanel({
           credentials: 'omit',
           redirect: 'error',
           signal: AbortSignal.timeout(12000),
-          body: JSON.stringify({ ...draft, reply, id: delivery.current.id, website: trap.current?.value }),
+          body: JSON.stringify({ ...submission, id: delivery.current.id, website: trap.current?.value }),
         });
         if (result.status === 429) {
           tell('Message limit reached. Please try later or email bolketype@shahji.dev.');
           return;
         }
         if (result.status === 400) {
-          tell('Check your reply email and message, then try again.');
+          tell('Check your name, reply email and message, then try again.');
           return;
         }
         if (!result.ok || !(await result.json()).received) throw Error();
         delivery.current = null;
         write('');
         setReply('');
+        setSenderName('');
         tell('Message received. Thank you for contacting BolKe Type.');
       } catch {
         tell(
@@ -446,9 +449,24 @@ export function SupportPanel({
           {direct && (
             <>
               <label>
-                Reply email (optional)
+                Your name (optional)
+                <input
+                  type="text"
+                  autoComplete="name"
+                  maxLength={80}
+                  disabled={sending}
+                  value={senderName}
+                  onChange={(e) => {
+                    setSenderName(e.target.value);
+                    tell('');
+                  }}
+                />
+              </label>
+              <label>
+                Reply email
                 <input
                   type="email"
+                  required
                   autoComplete="email"
                   placeholder="you@example.com"
                   maxLength={254}
@@ -487,11 +505,11 @@ export function SupportPanel({
           <small>
             {message.length}/500 ·{' '}
             {direct
-              ? 'Sent privately to the BolKe Type inbox. Include an email if you want a reply.'
+              ? 'We save your message and contact details in our private inbox and email a copy to support via Brevo.'
               : destination.email
                 ? 'Opens your email app for review.'
                 : 'Opens a draft on GitHub. Posted issues may be public.'}{' '}
-            Leave out personal data, transcripts and keys.
+            Leave out sensitive data, transcripts and keys.
           </small>
           <div className="support-actions">
             <button className="support-action" disabled={sending || !message.trim()}>

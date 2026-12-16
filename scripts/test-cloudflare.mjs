@@ -83,6 +83,9 @@ try {
   const message = page.locator('#support-root textarea');
   const send = page.getByRole('button', { name: 'Send message', exact: true });
   await message.fill('Private question <sample>');
+  await page.getByLabel('Your name (optional)', { exact: true }).fill('Sia Rao');
+  await send.click();
+  expect(attempts).toBe(0);
   await page.getByPlaceholder('you@example.com').fill('visitor@example.org');
   await send.click();
   await expect(page.getByText(/Delivery couldn’t be confirmed/)).toBeVisible();
@@ -96,11 +99,14 @@ try {
   await page.click('nav [data-view="Inbox"]');
   await expect(page.locator('#messages article')).toHaveCount(1);
   await expect(page.locator('#messages')).toContainText('Private question <sample>');
+  await expect(page.locator('#messages')).toContainText('Sia Rao');
+  await expect(page.locator('#messages a')).toHaveAttribute('href', /^mailto:visitor@example\.org\?/);
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect(page.locator('#mailTitle')).toContainText('0 open');
   await page.goto(pagesOrigin + '/#support');
   await page.locator('#support-root').scrollIntoViewIfNeeded();
   await message.fill('Test from Pages');
+  await page.getByPlaceholder('you@example.com').fill('second@example.org');
   await send.click();
   await expect(page.getByText(/Message received/)).toBeVisible();
   expect(await db.prepare('SELECT count(*) AS n FROM support_messages').first('n')).toBe(2);

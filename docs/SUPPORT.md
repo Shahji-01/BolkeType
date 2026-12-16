@@ -2,6 +2,18 @@
 
 The desktop app and site read the same public configuration from [support.ts](../packages/shared/support.ts). Values are included in the distributed JavaScript. Never put payment secrets or API keys here.
 
+## Get in Touch alerts for the owner
+
+Use the existing [Brevo Free account](https://help.brevo.com/hc/en-us/articles/208589409-About-Brevo-s-pricing-plans). Confirm transactional sending is active, verify your sender in Brevo and create a dedicated API key under SMTP & API → API Keys. In Cloudflare Pages, open bolketype → Settings → Variables and Secrets → Production. Set these server-side secrets and deploy the updated code.
+
+- `BREVO_API_KEY` holds the Brevo API key. SMTP credentials are incompatible.
+- `SUPPORT_ALERT_EMAIL` holds the support Gmail address that receives messages.
+- `SUPPORT_ALERT_FROM` holds the verified sender email address without a display name.
+
+Submit a fresh test message using a second address you control. In the private dashboard, open Inbox and check for “Accepted by Brevo”. Check Gmail and Brevo transactional logs separately. The plain-text email contains the complete message, optional name, reply email, topic, UTC time and dashboard link. Click Reply in Gmail and check that the recipient matches the visitor address before sending. Visitors cannot set the support destination or sender. Treat visitor addresses and message content as unverified. When handling deletion requests, check D1, Brevo and Gmail. Remove the API key and redeploy to disable alerts.
+
+The Worker creates the delivery table automatically. The hourly reconciliation workflow retries up to four queued alerts per call for up to 48 hours, skipping resolved and deleted messages. The Worker reserves up to 300 distinct messages per rolling 24 hours. Other use of the same Brevo account also consumes quota. HTTP 429 and server errors trigger retries. Check Brevo logs for unconfirmed sends before responding through the dashboard. A timeout may occur after an email has already been accepted, so these sends are held for manual review.
+
 ## Razorpay for Windows and the website
 
 For Cloudflare Pages production use [the live operations guide](CONTRIBUTIONS.md). The local simulation, packaged app and GitHub Pages builds use the separate settings below.
@@ -61,7 +73,7 @@ The site is static. Payment confirmation and publication are manual. Payment pro
 
 ### General feedback
 
-On bolketype.shahji.dev the contact form sends a private message to the [owner dashboard](https://bolketype.shahji.dev/api/admin) under **Inbox**. Configure the [owner token](CONTRIBUTIONS.md) to read and manage messages. The existing production D1 binding stores the message, topic and optional reply address for 90 days. The first request creates the inbox table. Direct submission requires PAYMENT_ENV=production. Email notifications are not sent. The owner can open a reply in their mail app. Treat reply addresses as unverified. Sponsor approval still requires a separate consent and payment check.
+On bolketype.shahji.dev the contact form sends a private message to the [owner dashboard](https://bolketype.shahji.dev/api/admin) under **Inbox**. Configure the [owner token](CONTRIBUTIONS.md) to read and manage messages. The production D1 binding stores the message, topic, optional name and required reply email for 90 days. The first request creates or upgrades the inbox table. Direct submission requires PAYMENT_ENV=production. The email copy is handled separately as described above. Sponsor approval still requires a separate consent and payment check.
 
 The form acknowledges delivery only after D1 accepts it. Retrying a preserved draft after a lost response uses the same request ID. A daily keyed hash limits submissions to five per network address per UTC day, with a 500 message rolling daily cap. If the form is unavailable, users can copy the draft or contact bolketype@shahji.dev.
 

@@ -29,6 +29,7 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     { ...payment('Other'), currency: 'USD' },
   ];
   const refunds = [];
+  const alerts = [];
   let failed = false;
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -41,8 +42,19 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
         RAZORPAY_KEY_ID: 'rzp_live_fixture',
         RAZORPAY_KEY_SECRET: 'fixture',
         BOLKE_ADMIN_TOKEN: token,
+        BREVO_API_KEY: 'brevo_fixture',
+        SUPPORT_ALERT_FROM: 'support@example.org',
+        SUPPORT_ALERT_EMAIL: 'fixture@gmail.com',
       },
       outboundService: async (request) => {
+        if (request.url === 'https://api.brevo.com/v3/smtp/email') {
+          assert.equal(request.method, 'POST');
+          assert.equal(request.headers.get('api-key'), 'brevo_fixture');
+          alerts.push({ body: await request.json() });
+          return alerts.length === 1
+            ? new Response(null, { status: 503 })
+            : Response.json({ messageId: 'fixture' }, { status: 201 });
+        }
         if (request.url === issuer + '/.well-known/jwks') return Response.json({ keys: [jwk] });
         const url = new URL(request.url);
         assert.equal(url.origin, 'https://api.razorpay.com');
@@ -97,7 +109,8 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal((await admin('report', {}, '')).status, 401);
     const feedback = {
       topic: 'Feedback',
-      message: 'Test <name> & detail',
+      name: 'सिया Shah',
+      message: 'Test <name> & detail\nSecond line',
       reply: 'person@example.org',
       id: globalThis.crypto.randomUUID(),
     };
@@ -110,15 +123,76 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal((await submit(feedback, 'https://example.org')).status, 403);
     assert.equal((await submit({ ...feedback, message: '  ' })).status, 400);
     assert.equal((await submit({ ...feedback, reply: 'bad' })).status, 400);
-    assert.equal((await submit(feedback)).status, 201);
+    assert.equal((await submit({ ...feedback, reply: '' })).status, 400);
+    assert.equal(
+      (await submit({ ...feedback, reply: 'visitor@example.org\r\nBcc:other@example.org' })).status,
+      400,
+    );
+    assert.equal((await submit({ ...feedback, name: 'a\nb' })).status, 400);
+    await db
+      .prepare(
+        'CREATE TABLE support_messages(id TEXT PRIMARY KEY,topic TEXT,body TEXT,reply TEXT,created INTEGER DEFAULT(unixepoch()),resolved INTEGER DEFAULT 0,bucket TEXT) STRICT',
+      )
+      .run();
+    const saved = await submit(feedback);
+    assert.equal(saved.status, 201);
+    const waitForAlert = async (status) => {
+      for (let i = 0; i < 50; i++) {
+        if ((await (await admin('inbox')).json()).messages[0].alert === status && alerts.length) return;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      assert.fail('Expected email alert status ' + status);
+    };
+    await waitForAlert('Pending');
     assert.equal((await submit(feedback)).status, 200);
+    assert.equal(alerts.length, 1);
+    assert.deepEqual(alerts[0].body.to, [{ email: 'fixture@gmail.com' }]);
+    assert.deepEqual(alerts[0].body.replyTo, { email: feedback.reply });
+    assert.deepEqual(alerts[0].body.sender, { name: 'BolKe Type', email: 'support@example.org' });
+    assert.equal(alerts[0].body.headers.idempotencyKey, feedback.id);
+    assert.ok(alerts[0].body.textContent.includes(feedback.message));
+    assert.ok(alerts[0].body.textContent.includes(feedback.name));
+    assert.equal(alerts[0].body.htmlContent, undefined);
+    assert.equal((await (await admin('inbox')).json()).messages[0].alert, 'Pending');
+    await db.prepare('UPDATE brevo_alerts SET attempted=unixepoch()-360').run();
+    const retry = await schedule();
+    assert.equal(retry.status, 204);
+    await waitForAlert('Accepted by Brevo');
+    assert.equal(alerts.length, 2);
+    assert.deepEqual(alerts[0], alerts[1]);
     assert.equal((await admin('inbox', {}, '')).status, 401);
     const received = await (await admin('inbox')).json();
     assert.equal(received.open, 1);
+    assert.equal(received.messages[0].alert, 'Accepted by Brevo');
     assert.equal(received.messages[0].body, feedback.message);
+    assert.equal(received.messages[0].name, feedback.name);
+    assert.equal(received.messages[0].reply, feedback.reply);
     assert.equal((await (await admin('resolve', { id: feedback.id })).json()).open, 0);
     assert.equal((await (await admin('reopen', { id: feedback.id })).json()).open, 1);
-    for (let i = 0; i < 4; i++)
+    // One accepted message plus 299 other reservations exhausts the rolling free budget.
+    await db
+      .prepare(
+        `INSERT INTO brevo_alerts(id,attempted,state)
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<299)
+      SELECT 'quota-'||i,unixepoch(),'accepted' FROM n`,
+      )
+      .run();
+    const deferredId = globalThis.crypto.randomUUID();
+    assert.equal((await submit({ ...feedback, id: deferredId })).status, 201);
+    const alertState = async () =>
+      db.prepare('SELECT state,attempted FROM brevo_alerts WHERE id=?').bind(deferredId).first();
+    for (let i = 0; i < 50 && !(await alertState()); i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await schedule()).status, 204);
+    assert.deepEqual(await alertState(), { state: 'queued', attempted: null });
+    assert.equal(alerts.length, 2);
+    await db.prepare("DELETE FROM brevo_alerts WHERE id LIKE 'quota-%'").run();
+    assert.equal((await schedule()).status, 204);
+    for (let i = 0; i < 50 && (await alertState()).state !== 'accepted'; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await alertState()).state, 'accepted');
+    assert.equal(alerts.length, 3);
+    for (let i = 0; i < 3; i++)
       assert.equal((await submit({ ...feedback, id: globalThis.crypto.randomUUID() })).status, 201);
     assert.equal((await submit({ ...feedback, id: globalThis.crypto.randomUUID() })).status, 429);
     assert.equal((await (await admin('deleteMessage', { id: feedback.id })).json()).total, 4);

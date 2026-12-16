@@ -1,6 +1,7 @@
 import { receive } from '../../services/contributions/inbox.mjs';
+import { notify } from '../../services/contributions/alerts.mjs';
 
-export async function onRequest({ request, env }) {
+export async function onRequest({ request, env, waitUntil }) {
   const respond = (status) =>
     globalThis.Response.json(
       { received: status === 201 || status === 200 },
@@ -36,7 +37,9 @@ export async function onRequest({ request, env }) {
     return respond(400);
   }
   try {
-    return respond(await receive(env, body, request.headers.get('CF-Connecting-IP')));
+    const status = await receive(env, body, request.headers.get('CF-Connecting-IP'));
+    if (status === 201) waitUntil(notify(env, body.id));
+    return respond(status);
   } catch {
     return respond(503);
   }
