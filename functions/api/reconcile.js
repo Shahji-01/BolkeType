@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { reconcile } from '../../services/contributions/reconcile.mjs';
 import { notify } from '../../services/contributions/alerts.mjs';
+import { drain } from '../../services/contributions/contribution-mail.mjs';
 
 const issuer = 'https://token.actions.githubusercontent.com';
 const keys = createRemoteJWKSet(new globalThis.URL(issuer + '/.well-known/jwks'));
@@ -39,6 +40,9 @@ export async function onRequest({ request, env, waitUntil }) {
     return response(401);
   }
   try {
+    if (request.headers.get('X-Bolke-Task') === 'mail') {
+      return response((await drain(env)) ? 202 : 204);
+    }
     waitUntil(notify(env));
     const { more } = await reconcile(env);
     return response(more ? 202 : 204);

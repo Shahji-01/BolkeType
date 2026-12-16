@@ -50,6 +50,11 @@ export function dashboard(nonce) {
 <strong id="periodTotal"></strong><small id="periodCount"></small><div id="chart"></div><small id="point">Daily totals by D1 record date · IST</small></section>
 <section><h2>Amount breakdown</h2><small>Verified value · same period</small><div id="mix"></div></section></div></div>
 <section id="activity" hidden><h2>Reconciliation status</h2><div id="streams"></div><p>Hourly scans check recent Razorpay payments and processed refunds. Sync payments resumes interrupted batches. Disputes rely on signed webhooks.</p>
+<h2>Contribution emails</h2>
+<p id="mailMode" role="status">Loading delivery settings…</p>
+<p>All INR contributions on this Razorpay account qualify. Sponsor names still need your approval. Support replies stay manual.</p>
+<div class="actions"><button id="mailSwitch" disabled>Enable automation</button><button id="mailDrain" disabled>Process pending emails</button></div>
+<div id="deliveryLog"></div>
 <p>For delivery errors, check your Cloudflare Functions logs. Settlement amounts and payout dates are available in Razorpay.</p>
 <a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">Open Cloudflare ↗</a></section>
 <section id="ledger"><div class="row"><h2 id="tableTitle">Recent payments</h2><div class="actions">

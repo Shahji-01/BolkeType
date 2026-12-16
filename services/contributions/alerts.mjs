@@ -61,7 +61,14 @@ export async function notify(env, id) {
       await db('INSERT OR IGNORE INTO brevo_alerts(id) VALUES(?)', id);
     } else {
       await db('DELETE FROM brevo_alerts WHERE queued < unixepoch()-7776000');
-      if (!(await db("SELECT 1 FROM brevo_alerts WHERE state='queued' LIMIT 1")).length) return;
+      if (
+        !(
+          await db(
+            "SELECT 1 FROM brevo_alerts WHERE state='queued' AND id NOT LIKE 'out-%' AND id NOT LIKE 'txn-%' LIMIT 1",
+          )
+        ).length
+      )
+        return;
     }
     // Retry explicit transient rejections only. An interrupted send may already have succeeded.
     const pending = await db(
@@ -74,14 +81,7 @@ export async function notify(env, id) {
     );
     for (const message of pending) {
       // Reserve quota atomically, including concurrent sends and uncertain deliveries.
-      const claim = await db(
-        `UPDATE brevo_alerts SET attempted=unixepoch(),state='sending' WHERE id=? AND state='queued'
-         AND (attempted IS NULL OR attempted < unixepoch()-300)
-         AND (SELECT COUNT(*) FROM brevo_alerts WHERE attempted>=unixepoch()-86400 AND id<>?)<300
-         RETURNING id`,
-        message.id,
-        message.id,
-      );
+      const claim = await reserve(db, message.id);
       if (!claim.length) continue;
       const response = await deliver(
         env,
@@ -109,14 +109,14 @@ export async function notify(env, id) {
   }
 }
 
-async function prepare(db) {
+export async function prepare(db) {
   await db(`CREATE TABLE IF NOT EXISTS brevo_alerts(
       id TEXT PRIMARY KEY, queued INTEGER NOT NULL DEFAULT(unixepoch()),
       attempted INTEGER, state TEXT NOT NULL DEFAULT 'queued') STRICT`);
   await db('CREATE INDEX IF NOT EXISTS brevo_attempted ON brevo_alerts(attempted)');
   await db('CREATE INDEX IF NOT EXISTS brevo_pending ON brevo_alerts(state,queued)');
 }
-async function reserve(db, key) {
+export async function reserve(db, key) {
   const claim = await db(
     `UPDATE brevo_alerts SET attempted=unixepoch(),state='sending' WHERE id=? AND state='queued'
          AND (attempted IS NULL OR attempted < unixepoch()-300)
@@ -127,7 +127,7 @@ async function reserve(db, key) {
   );
   return claim;
 }
-function deliver(env, id, to, reply, content) {
+export function deliver(env, id, to, reply, content) {
   return globalThis.fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     redirect: 'manual',

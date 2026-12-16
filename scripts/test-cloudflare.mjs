@@ -18,6 +18,7 @@ const mf = new Miniflare(
       PAYMENT_ENV: 'production',
       BOLKE_ADMIN_TOKEN: token,
       BREVO_API_KEY: 'fixture',
+      RAZORPAY_KEY_SECRET: 'fixture',
       SUPPORT_ALERT_FROM: 'support@example.org',
       SUPPORT_ALERT_EMAIL: 'owner@gmail.com',
     },
@@ -126,6 +127,14 @@ try {
   await page.locator('#dismissMail').click();
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect(page.locator('#mailTitle')).toContainText('0 open');
+  await page.click('nav [data-view="Activity"]');
+  await expect(page.locator('#mailMode')).toContainText('Off');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#mailSwitch').click();
+  await expect(page.locator('#mailMode')).toContainText('Active since');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#mailSwitch').click();
+  await expect(page.locator('#mailMode')).toContainText('Off');
   await page.goto(pagesOrigin + '/#support');
   await page.locator('#support-root').scrollIntoViewIfNeeded();
   await message.fill('Test from Pages');

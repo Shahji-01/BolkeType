@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import { ledger, listings, razorpay } from '../services/contributions/ledger.mjs';
 
 import { operator } from '../services/contributions/d1.mjs';
+import { queueEvent } from '../services/contributions/contribution-mail.mjs';
 const input = createInterface({ input: process.stdin, output: process.stdout });
 const ask = async (prompt) => (await input.question(prompt + ' ')).trim();
 try {
@@ -13,7 +14,7 @@ try {
   } else if (['approve', 'remove', 'verify', 'status'].includes(action)) {
     const id = await ask('Razorpay payment ID from the private request');
     const lookup = ['remove', 'status'].includes(action) ? undefined : razorpay(process.env);
-    const store = ledger(db, lookup);
+    const store = ledger(db, lookup, (kind, item) => queueEvent(process.env, db, kind, item));
     if (action === 'status') {
       console.log(await store.status(id));
     } else if (action === 'remove') {

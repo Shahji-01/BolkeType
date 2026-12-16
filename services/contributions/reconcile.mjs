@@ -1,5 +1,6 @@
 import { binding } from './d1.mjs';
 import { blockPayment, captured, collections, expire, insertCapture, key } from './ledger.mjs';
+import { enabledSince, jobs, enqueueSQL } from './contribution-mail.mjs';
 
 // A stable upper bound keeps new incoming payments from shifting offsets between runs.
 // One page per stream per invocation leaves room under Workers Free limits.
@@ -16,6 +17,7 @@ export async function progress(db) {
 
 export async function reconcile(env, list = collections(env), now = Math.floor(Date.now() / 1000)) {
   const db = binding(env.DB);
+  const started = await enabledSince(db);
   await db(setup);
   await expire(db);
   await db("INSERT OR IGNORE INTO contribution_sync(source) VALUES('payments'),('refunds')");
@@ -51,6 +53,15 @@ export async function reconcile(env, list = collections(env), now = Math.floor(D
       }
     }
     const next = items.length === pageSize;
+    // One extra statement per stream. Queue events and advance the cursor atomically.
+    if (started) {
+      const rows = (
+        await Promise.all(
+          items.map((item) => jobs(env, started, source === 'refunds' ? 'refund' : 'capture', item)),
+        )
+      ).flat();
+      if (rows.length) batch.push(env.DB.prepare(enqueueSQL).bind(JSON.stringify(rows), started));
+    }
     // If two jobs race, both sets of inserts are idempotent and only one advances.
     if (expected.size)
       batch.push(

@@ -50,7 +50,16 @@ jobs:
             if(!value)fail('Missing workflow identity');
             stage='Calling reconciliation';
             const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value},redirect:'manual',signal:AbortSignal.timeout(30000)});
-            if(result.status===204)process.exit(0);
+            if(result.status===204){
+              // A separate invocation keeps mail within the free D1 per-request budget.
+              stage='Processing contribution emails';
+              for(let n=0;n<6;n++){
+                const mail=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value,'X-Bolke-Task':'mail'},redirect:'manual',signal:AbortSignal.timeout(30000)});
+                if(mail.status===204)break;
+                if(mail.status!==202)fail('Contribution mail returned HTTP '+mail.status);
+              }
+              process.exit(0);
+            }
             if(result.status===202){await pause(1500);continue;}
             // The unsigned probe and the authenticated POST may hit different
             // edge locations while a Pages deployment propagates.

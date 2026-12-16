@@ -544,6 +544,25 @@ export const mount = String.raw`function mount() {
         searchTimer = setTimeout(() => run(), 300);
     }
   }
+  let mailEnabled=false;
+  async function deliveryLog(action='mailActivity'){
+    const toggle=el('mailSwitch'),process=el('mailDrain');
+    toggle.disabled=process.disabled=true;
+    try{
+      const data=await request({action,confirmed:true,enabled:!mailEnabled});
+      mailEnabled=Boolean(data.started);
+      text('mailMode',mailEnabled?'Active since '+date(data.started)+' IST · '+data.used+' of 300 shared reservations in 24 hours':'Off · Only new payments and refunds after activation will qualify.');
+      text('mailSwitch',mailEnabled?'Disable automation':'Enable automation');
+      const log=el('deliveryLog');
+      log.replaceChildren();
+      for(const r of data.rows)pair(log,r.kind+' · '+r.ref,date(r.created)+' IST · '+r.state);
+      toggle.disabled=false;process.disabled=!mailEnabled;
+    }catch{ text('mailMode','Could not load email settings. Check Brevo configuration and refresh.'); }
+  }
+  el('mailSwitch').onclick=()=>{
+    if(window.confirm(mailEnabled?'Disable automated contribution emails and cancel pending deliveries?':'Enable emails for all new INR contributions on this dedicated BolKe Type account?'))deliveryLog('toggleMail');
+  };
+  el('mailDrain').onclick=()=>deliveryLog('processMail');
   function navigate(target, stat) {
     if (busy) return;
     view = target;
@@ -569,6 +588,7 @@ export const mount = String.raw`function mount() {
     text('page', '');
     el('next').disabled = el('prev').disabled = true;
     configure();
+    if(target==='Activity')deliveryLog();
     window.scrollTo(0, 0);
     run(isProvider() ? 'provider' : 'report');
   }
@@ -583,6 +603,7 @@ export const mount = String.raw`function mount() {
     run();
   };
   el('refresh').onclick = () => {
+    if(view==='Activity')deliveryLog();
     until = undefined;
     run();
   };

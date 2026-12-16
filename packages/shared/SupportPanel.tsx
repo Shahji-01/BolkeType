@@ -364,7 +364,8 @@ export function SupportPanel({
                 <small>
                   {target.fixed ? 'Check the amount of ' : 'Enter '}
                   {rupees(n)} on Razorpay. Review the recipient before paying. Your name stays private unless
-                  you request a sponsor listing.
+                  you request a sponsor listing. We may email you about your contribution at the address used
+                  at checkout.
                 </small>
                 {!target.fixed && (
                   <button

@@ -69,7 +69,7 @@ export const insertCapture =
 export const blockPayment =
   'INSERT INTO contributions(reference,blocked) VALUES(?,1) ON CONFLICT(reference) DO UPDATE SET blocked=1,amount=NULL,expires=NULL,alias=NULL,since=NULL WHERE blocked=0';
 
-export function ledger(db, lookup) {
+export function ledger(db, lookup, onEvent) {
   return {
     async status(id) {
       const [row] = await db(
@@ -92,10 +92,12 @@ export function ledger(db, lookup) {
       }
       await expire(db);
       await db(insertCapture, ref, amount);
+      await onEvent?.('capture', payment);
       return this.status(id);
     },
-    async revoke(id) {
+    async revoke(id, refund) {
       await db(blockPayment, await key(id));
+      if (refund) await onEvent?.('refund', refund);
     },
     async remove(id) {
       const ref = await key(id);
@@ -137,6 +139,7 @@ export function ledger(db, lookup) {
         since,
       );
       if (rows.length !== 1) throw Error('Listing blocked. Check refund or dispute status.');
+      await onEvent?.('published', { id, amount: payment.amount, alias: name.trim() });
     },
   };
 }
@@ -178,7 +181,7 @@ export async function webhook(request, env, payments) {
         ? payload?.refund?.entity?.payment_id
         : payload?.dispute?.entity?.payment_id;
     if (!idPattern.test(id || p?.id)) return 400;
-    await payments.revoke(id || p.id);
+    await payments.revoke(id || p.id, event === 'refund.processed' ? payload?.refund?.entity : undefined);
   }
   return 204;
 }

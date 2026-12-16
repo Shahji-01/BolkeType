@@ -4,6 +4,12 @@ import { reconcile, report, providerPage } from '../../services/contributions/re
 import { dashboard } from '../../services/contributions/dashboard.mjs';
 import { inbox } from '../../services/contributions/inbox.mjs';
 import { ownerMail } from '../../services/contributions/alerts.mjs';
+import {
+  configureMail,
+  mailReport,
+  queueEvent,
+  drain,
+} from '../../services/contributions/contribution-mail.mjs';
 
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -15,7 +21,7 @@ const headers = {
 const json = (data, status = 200) => globalThis.Response.json(data, { headers, status });
 const domains = ['https://bolketype.shahji.dev', 'https://admin.bolketype.shahji.dev'];
 const tokenFormat = /^[A-Za-z0-9_-]{43,128}$/;
-export async function onRequest({ request, env }) {
+export async function onRequest({ request, env, waitUntil }) {
   const url = new globalThis.URL(request.url);
   if (
     env.PAYMENT_ENV !== 'production' ||
@@ -67,7 +73,24 @@ export async function onRequest({ request, env }) {
     if (['inbox', 'resolve', 'reopen', 'deleteMessage'].includes(data.action)) {
       return json(await inbox(env, page, data.action, data.id));
     }
-    const store = ledger(db, (id) => razorpay(env)(id));
+    if (data.action === 'toggleMail') {
+      if (data.confirmed !== true || typeof data.enabled !== 'boolean')
+        return json({ error: 'Confirm the email setting.' }, 400);
+      await configureMail(env, data.enabled);
+      return json(await mailReport(env));
+    }
+    if (data.action === 'mailActivity') return json(await mailReport(env));
+    if (data.action === 'processMail') {
+      await drain(env);
+      return json(await mailReport(env));
+    }
+    const store = ledger(
+      db,
+      (id) => razorpay(env)(id),
+      async (kind, item) => {
+        if (await queueEvent(env, db, kind, item)) waitUntil(drain(env));
+      },
+    );
     let message = '';
     let more = false;
     switch (data.action) {

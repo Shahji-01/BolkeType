@@ -94,7 +94,7 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
         headers: { Origin: origin, Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...fields }),
       });
-    const schedule = async (repository_id = '1495907525') => {
+    const schedule = async (repository_id = '1495907525', task = 'sync') => {
       const jwt = await new SignJWT({
         repository_id,
         repository: 'Shahji-01/BolkeType',
@@ -110,7 +110,7 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
         .sign(privateKey);
       return mf.dispatchFetch('https://bolketype.pages.dev/api/reconcile', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + jwt },
+        headers: { Authorization: 'Bearer ' + jwt, 'X-Bolke-Task': task },
       });
     };
     const shell = await (await mf.dispatchFetch(origin + '/api/admin')).text();
@@ -292,6 +292,43 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal(sent[0].body.replyTo.email, 'support@example.org');
     assert.ok(sent[0].body.htmlContent.includes('Hello &lt;script&gt;'));
     assert.ok(!sent[0].body.htmlContent.includes('/api/admin'));
+    const activation = await (await admin('toggleMail', { enabled: true, confirmed: true })).json();
+    const recent = { ...payment('Recent', 7100), created_at: activation.started };
+    payments.splice(
+      0,
+      payments.length,
+      recent,
+      { ...payment('Missing'), created_at: activation.started, email: null },
+      payment('Historical'),
+    );
+    refunds.length = 0;
+    assert.equal((await schedule()).status, 204);
+    const queue = await db.prepare('SELECT * FROM contribution_mail').all();
+    assert.equal(queue.results.length, 4);
+    assert.ok(!JSON.stringify(queue.results).includes('pay_Recent'));
+    assert.ok(!JSON.stringify(queue.results).includes(recent.email));
+    assert.equal((await schedule('other', 'mail')).status, 403);
+    const process = () => schedule(undefined, 'mail');
+    assert.equal((await process()).status, 202);
+    assert.equal((await process()).status, 204);
+    const log = await (await admin('mailActivity')).json();
+    assert.equal(log.rows.filter((r) => r.state === 'missing email').length, 1);
+    assert.equal(log.rows.filter((r) => r.state === 'accepted').length, 3);
+    assert.equal(alerts.filter((a) => a.body.to[0].email === recent.email).length, 1);
+    recent.amount_refunded = 100;
+    refunds.push({
+      payment_id: recent.id,
+      id: 'rfnd_Backup',
+      amount: 100,
+      currency: 'INR',
+      status: 'processed',
+      created_at: activation.started,
+    });
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await schedule()).status, 204);
+      assert.equal((await process()).status, 204);
+    }
+    assert.equal(alerts.filter((a) => a.body.subject.includes('refund was processed')).length, 1);
   } finally {
     await mf.dispose();
   }

@@ -20,6 +20,17 @@ Open **Inbox → Branded reply** to fill in a visitor’s name and address, or *
 
 Check that `SUPPORT_ALERT_FROM` can receive replies through your mailbox or forwarding rule. Domain authentication alone does not set up incoming mail. Gmail’s native Reply uses your own Gmail formatting. Razorpay issues its own receipts. The email controls do not change payments or sponsor listings.
 
+## Automatic contribution emails
+
+Only enable this on a Razorpay account dedicated to BolKe Type. All INR payments on the account are in scope. Confirm that mail to the verified sender reaches your support inbox. In the private dashboard, choose **Activity → Enable automation** and confirm. This records the activation time in D1. No additional API key, migration command or paid worker is needed.
+
+- New verified contributions trigger a thank-you with the exact amount and a separate private owner notification. At ₹1,111 or above, the thank-you includes an optional invitation to approve an exact display name. The owner message shows a shortened reference for dashboard search.
+- Confirm consent, payer email and project details manually before approving a name. Approval queues one publication email per payment, including approvals via the operator CLI. CLI jobs wait for the next processing cycle. Renames do not trigger another announcement. Customer support replies remain manual.
+- Each processed Razorpay refund has a separate confirmation, including partial refunds. A dispute alone never generates a refund email. The application does not issue refunds.
+- Captures and refunds use provider creation time. Events created before activation or more than 48 hours ago are skipped. Signed webhooks start delivery immediately. Hourly reconciliation recovers recent missed events and drains pending batches. **Process pending emails** handles up to three eligible jobs per click. Disabling cancels pending jobs. In-flight requests may still complete.
+- Activity shows the last 30 jobs. Accepted means Brevo acknowledged the send. Check Brevo logs for delivery and unconfirmed outcomes before manually following up. Missing addresses, invalidated listings and blocked captures are skipped. Temporary failures and exhausted quotas wait for another cycle. The 300-message rolling budget is shared with support alerts and manual sends. Other Brevo usage reduces account availability.
+- Only pending lookup details are encrypted using a key derived from the Razorpay API secret. Drain pending jobs before rotating this secret. Finished jobs discard the payload. Reference hashes and status expire after 90 days. No payer address is saved by the queue.
+
 ## Razorpay for Windows and the website
 
 For Cloudflare Pages production use [the live operations guide](CONTRIBUTIONS.md). The local simulation, packaged app and GitHub Pages builds use the separate settings below.

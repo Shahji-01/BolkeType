@@ -60,13 +60,16 @@ const templates = {
   consent: ['Sponsorship', 'How should we credit you?', 'About sponsorship', '/#support'],
   published: ['Sponsor wall', 'Your sponsor credit is live', 'View sponsor wall', '/#support'],
   refund: ['Support', 'An update on your refund request', 'Read the refund policy', '/refunds.html'],
+  processed: ['Refund', 'Your refund was processed', 'Read the refund policy', '/refunds.html'],
+  sponsor: ['Sponsorship', 'Thank you for sponsoring BolKe Type', 'View sponsor wall', '/#support'],
+  owner: ['Contributions', 'New contribution', 'Open dashboard', '/api/admin'],
 };
 
 export function customerEmail({ kind, name, body }) {
   if (!Object.hasOwn(templates, kind)) throw Error('Unknown template');
   const [topic, title, primary, path] = templates[kind];
   const contact = name ? 'Hi ' + name + ',' : 'Hello,';
-  const subject = title + (kind === 'reply' || kind === 'thanks' ? '' : ' · BolKe Type');
+  const subject = title + (title.includes('BolKe Type') ? '' : ' · BolKe Type');
   const compose = site + path;
   const textContent = [
     title,
@@ -109,7 +112,7 @@ function render({
   primary,
 }) {
   const internal = Boolean(ref);
-  const header = internal ? 'support-header' : 'mail-header';
+  const header = internal || topic === 'Contributions' ? 'support-header' : 'mail-header';
   const htmlContent = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${subject}</title>
