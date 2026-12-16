@@ -36,6 +36,11 @@
     "dist:win": "npm run build && electron-builder --win nsis --publish never",
     "dist:cpu": "npm run build && electron-builder --config electron-builder.cpu.mjs --win nsis --publish never && node scripts/cpu-checksum.mjs"
   },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@fission-ai/openspec": "^2.4.1",
