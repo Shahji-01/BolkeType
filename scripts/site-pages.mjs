@@ -14,6 +14,7 @@ const policies = [
     'Privacy notice',
     'How BolKe Type handles microphone input, local speech models, history, cloud processing and sponsor requests.',
     `
+<h2>Usage and feature voting</h2><p>Optional desktop reporting sends a random installation ID and app version once per active day. It is off by default and paused in local-only mode. We store a keyed hash for 30 days, with cleanup on the next reporting run. Turn reporting off to remove the ID from your device. Reports exclude recordings, transcripts and account details.</p><p>We count download and share clicks by source category for up to a year. We respect Do Not Track and Global Privacy Control for these counts. Voting saves a random browser ID locally and a separate hashed vote per idea on our server. Clearing browser storage resets your voting identity.</p>
 <h2>Website and playground</h2>
 <p>We use your topic, message, email address and optional name to handle your request. We save them in a private Cloudflare D1 inbox and send a copy through Brevo to our support Gmail account. D1 messages expire after 90 days. Email copies have separate retention and can remain after dashboard deletion. To limit spam, we keep a daily keyed hash of your network address for one day. Expired D1 data is cleared the next time the inbox or submission service runs. Contact bolketype@shahji.dev for removal.</p>
 <p>The sample text and film don’t need your microphone. The playground requests access when you start speaking. Your <a href="https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition">browser’s speech service</a> may transmit audio to its provider. Its privacy and retention settings apply. Type instead to skip speech processing.</p>
@@ -47,8 +48,11 @@ const policies = [
 <h2>Sponsor names</h2><p>We remove listings associated with refunded or disputed payments. You can also request removal at any time without requesting a refund. This policy does not limit rights you have under applicable law.</p><p><a href="terms.html">Terms of use</a> · <a href="privacy.html">Privacy notice</a></p>`,
   ],
 ];
+const verification=process.env.SITE_GOOGLE_VERIFICATION||'';
+if(verification&&!/^[A-Za-z0-9_-]{10,160}$/.test(verification))throw Error('Use the Google verification content token only');
 function meta(path, title, description) {
   return `<link rel="canonical" href="${url(path)}">
+${verification?'<meta name="google-site-verification" content="'+verification+'">':''}
 <meta property="og:site_name" content="BolKe Type">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">

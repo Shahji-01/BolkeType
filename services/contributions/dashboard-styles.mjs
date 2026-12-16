@@ -47,5 +47,6 @@ dialog{margin:auto 0 auto auto;height:100dvh;max-height:100dvh;width:min(445px,1
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr)}section{padding:15px}h1{font-size:25px}#last{font-size:12px}#msg{width:90%}td,th{padding-inline:8px}#filters select{flex:1}#health{gap:0}.pair{gap:4px}}
 #composer{width:min(540px,100%);overflow-wrap:anywhere}
 #letter{display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font:15px/1.55 Arial;color:var(--ink);resize:vertical}
+.insight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:16px}#insights article{background:#f7f9ff;padding:18px;border-radius:16px}#insights .pair{padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#insights details,#insights h2{margin:22px 0 10px}#insights summary{cursor:pointer}#insights article h2{margin-top:0}#daily{overflow:auto;max-height:380px}#daily table{width:100%}#ideas .actions{margin-top:12px;overflow-wrap:anywhere;justify-content:space-between}
 #mailBody{white-space:pre-wrap;background:#f3f6ff;padding:18px;border-radius:12px;color:var(--ink);font-size:15px;line-height:1.6}
 `;

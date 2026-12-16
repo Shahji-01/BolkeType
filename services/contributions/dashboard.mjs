@@ -8,6 +8,7 @@ const paths = {
   Sponsors: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M2 20a7 6 0 0 1 14 0 M18 7v6m-3-3h6',
   Exceptions: 'M12 3 2 21h20z M12 10v4m0 3v.2',
   Activity: 'M2 12h5l3-8 4 16 3-8h5',
+  Insights:'M4 20V9m8 11V3m8 17v-7',
   Inbox: 'M3 5h18v14H3z M3 6l9 7 9-7',
   sync: 'M4 10a8 8 0 0 1 14-4l2 2 M20 3v5h-5 M20 14a8 8 0 0 1-14 4l-2-2 M4 21v-5h5',
   down: 'M12 3v12m-5-5 5 5 5-5 M4 16v5h16v-5',
@@ -24,7 +25,7 @@ export function dashboard(nonce) {
 <form id="enter"><label>Admin token<input id="token" type="password" required autocomplete="off"></label><button class="primary">Open dashboard</button></form>
 <small>Private access · Your session expires after 15 minutes of inactivity.</small></section>
 <div id="app" hidden><aside>${brand}<small>Workspace</small>
-<nav>${['Overview', 'Payments', 'Razorpay', 'Sponsors', 'Exceptions', 'Activity', 'Inbox'].map((k) => `<button data-view="${k}">${icon(k)}${k}</button>`).join('')}</nav>
+<nav>${['Overview', 'Payments', 'Razorpay', 'Sponsors', 'Exceptions', 'Activity', 'Inbox','Insights'].map((k) => `<button data-view="${k}">${icon(k)}${k}</button>`).join('')}</nav>
 <footer><small>External tools</small><a href="https://dashboard.razorpay.com/" target="_blank" rel="noreferrer">Razorpay settlements ↗</a>
 <a href="https://github.com/Shahji-01/BolkeType/actions/workflows/reconcile.yml" target="_blank" rel="noreferrer">Sync runs ↗</a>
 <button id="lock">${icon('out')} Sign out</button></footer></aside>
@@ -32,6 +33,15 @@ export function dashboard(nonce) {
 <header><div><small id="context">Merchant account &nbsp; / &nbsp; INR</small><h1 id="heading">Overview</h1></div>
 <div class="actions"><button id="refresh" title="Refresh records">Refresh</button><button id="sync" class="primary">${icon('sync')} Sync payments</button></div></header>
 <div id="health"><span id="last"></span><button data-view="Activity">View activity →</button></div>
+<section id="insights" hidden>
+<div class="insight-grid"><article id="downloads"></article><article id="usage"></article><article id="sources"></article><article id="issues"></article></div>
+<details><summary>Daily breakdown · India time</summary><div id="daily"></div></details>
+<h2>Feature voting</h2><p>Titles appear on the public roadmap. Keep customer messages private.</p>
+<form id="publishIdea" class="actions"><input required maxlength="90" placeholder="Public feature title" aria-label="Public feature title" id="ideaTitle"><button class="primary">Publish idea</button></form><div id="ideas"></div>
+<h2>Launch toolkit</h2><label>Search Console performance · Chart.csv <input id="searchReport" type="file" accept=".csv"></label>
+<p id="organic" role="status">View an English daily performance export in this browser. The file stays on your device.</p><p id="seo"></p><div class="actions"><a href="https://search.google.com/search-console" target="_blank" rel="noreferrer">Search Console ↗</a><a href="/sitemap.xml" target="_blank" rel="noreferrer">Sitemap ↗</a><a href="https://www.producthunt.com/posts/new" target="_blank" rel="noreferrer">Product Hunt ↗</a><a href="https://github.com/Shahji-01/BolkeType/releases" target="_blank" rel="noreferrer">Release notes ↗</a></div>
+<p>Speak in English, Hindi or Hinglish and type anywhere on Windows. Try BolKe Type with local voice recognition.</p>
+<div class="actions"><select aria-label="Campaign source" id="campaign"><option>producthunt</option><option>linkedin</option><option>x</option><option>reddit</option><option>whatsapp</option></select><button id="copyLaunch">Copy post with link</button></div></section>
 <section id="inbox" hidden><div class="row"><h2 id="mailTitle">Website messages</h2><button id="compose" class="primary">Write email</button></div><p>Use Branded reply to send through Brevo or click an address to use your email app. Messages expire after 90 days.</p>
 <div id="messages"></div><div class="actions"><button id="older">Previous</button><button id="newer">Next</button></div></section>
 <div id="overview">
@@ -50,6 +60,7 @@ export function dashboard(nonce) {
 <strong id="periodTotal"></strong><small id="periodCount"></small><div id="chart"></div><small id="point">Daily totals by D1 record date · IST</small></section>
 <section><h2>Amount breakdown</h2><small>Verified value · same period</small><div id="mix"></div></section></div></div>
 <section id="activity" hidden><h2>Reconciliation status</h2><div id="streams"></div><p>Hourly scans check recent Razorpay payments and processed refunds. Sync payments resumes interrupted batches. Disputes rely on signed webhooks.</p>
+<h2>Payment to email</h2><form class="actions" id="traceForm"><input aria-label="Razorpay payment reference" id="traceId" placeholder="pay_…" required pattern="pay_[A-Za-z0-9]{1,64}" autocomplete="off"><button>Check payment</button></form><div id="trace" role="status"></div><p>Accepted means Brevo took the message. Confirm delivery in Brevo or the destination inbox.</p>
 <h2>Contribution emails</h2>
 <p id="mailMode" role="status">Loading delivery settings…</p>
 <p>All INR contributions on this Razorpay account qualify. Sponsor names still need your approval. Support replies stay manual.</p>
@@ -67,7 +78,7 @@ export function dashboard(nonce) {
 <button id="reset">Clear</button></div>
 <div class="scroll"><table><thead id="columns"></thead><tbody id="rows"></tbody></table></div>
 <div class="row" id="paging"><small id="page"></small><div class="actions"><button id="prev">Previous</button><button id="next">Next</button><button id="all" data-view="Payments">All payments →</button></div></div></section>
-<p class="note">Merchant-wide INR records · Includes other pages on this account. Totals exclude blocked records and do not represent settled funds.</p>
+<p class="note" id="merchantNote">Merchant-wide INR records · Includes other pages on this account. Totals exclude blocked records and do not represent settled funds.</p>
 </main></div>
 <dialog id="composer" aria-labelledby="composeTitle"><div class="row"><h2 id="composeTitle">Write email</h2><button id="dismissMail" aria-label="Close email">✕</button></div>
 <form id="draft" autocomplete="off">

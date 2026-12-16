@@ -63,3 +63,21 @@ On a trusted operator machine put RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, CLOUDFLA
 Reload the site to see changes. The public API only returns names and years. Review refund requests individually by email and initiate approved refunds in Razorpay. Check the refund status and wall removal. The operator commands cannot move money.
 
 See [webhook validation](https://razorpay.com/docs/webhooks/validate-test/), [payment retrieval](https://razorpay.com/docs/api/payments/fetch-with-id/), [refund events](https://razorpay.com/docs/webhooks/refunds/) and [D1 bindings](https://developers.cloudflare.com/pages/functions/bindings/).
+
+## Verifying a new contribution
+
+Open Activity and confirm contribution email automation was active before checkout. A real ₹1 custom payment with a controlled email should appear as captured in Razorpay, then in the D1 payment ledger. Look up its pay_ reference in Activity → Payment to email. The private lookup reads the provider record and compares it with D1. The expected mail kinds are thanks and owner. Accepted records mean Brevo accepted the send. Check the destination inboxes or Brevo transactional logs to verify delivery. If missing, use Sync payments and then Process pending emails. Do not repeat the charge. A contribution below ₹1,111 does not qualify for the sponsor wall.
+
+## Optional Cloudflare timer backup
+
+This separate Worker has no HTTP handler. It is not deployed by a Pages build. Use it only with the same merchant and D1 database as Pages. First deploy the matching Pages version that recognizes both scheduler names. Copy wrangler.fallback.jsonc to .local/recovery.jsonc and change main to ../services/contributions/fallback.mjs. Set database_id to the existing bolketype-payments UUID. Keep the copy private.
+
+Build with npx wrangler deploy --config .local/recovery.jsonc --dry-run. For initial setup use a copy with triggers.crons temporarily empty. Deploy that copy, then set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, BREVO_API_KEY, SUPPORT_ALERT_FROM and SUPPORT_ALERT_EMAIL on the bolketype-recovery Worker using the same encrypted values as Pages. Different credentials can prevent pending mail from being decrypted. Restore both original schedules and deploy with npx wrangler deploy --config .local/recovery.jsonc. Keep workers.dev and preview URLs disabled.
+
+The fallback checks the shared UTC hour at minutes 10, 25, 40 and 55. It processes one page of each unfinished stream per invocation. A separate timer processes a bounded mail batch two minutes later. Activity distinguishes GitHub and Cloudflare completions. A matching GitHub scan skips an hour already completed by the Worker. To disable recovery remove both cron triggers. Check Worker logs and the two D1 cursors if the volume exceeds the available batches.
+
+### Manual dashboard setup without Wrangler login
+
+Run `node scripts/build-recovery.mjs` after installing dependencies. The generated file in .local contains the Worker code only. In Workers & Pages create a standalone Worker named bolketype-recovery. Replace the starter code with the entire .local/bolketype-recovery.js module, save and deploy. Disable public workers.dev and preview URLs. The module has no HTTP handler.
+
+Bind the existing bolketype-payments D1 as DB. Set PAYMENT_ENV to production and copy the five encrypted values listed above from your secure records. Keep credentials out of source code. Deploy these settings before adding the two scheduled triggers from wrangler.fallback.jsonc. The schedules use UTC. Confirm both Cloudflare backup check and Cloudflare mail check in Admin → Activity after the triggers run. A check can succeed without a new payment or recovery. The last recovery time only advances after a scan completes.

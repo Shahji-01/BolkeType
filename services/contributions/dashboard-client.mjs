@@ -179,7 +179,14 @@ export const mount = String.raw`function mount() {
     streams.replaceChildren();
     const last = data.sync.length === 2 ? Math.min(...data.sync.map((s) => s.completed || 0)) : 0;
     const fresh = last && Date.now() / 1000 - last < 7200;
-    const scheduled=data.clock?.find(r=>r.trigger==='schedule')?.completed;
+    const github=data.clock?.find(r=>r.trigger==='schedule')?.completed;
+    const backup=data.clock?.find(r=>r.trigger==='cloudflare')?.completed;
+    const scheduled=Math.max(github||0,backup||0);
+    const workerTime=name=>{const value=data.clock?.find(r=>r.trigger===name)?.completed;return value?date(value)+' IST'+(Date.now()/1000-value>2700?' · overdue':''):'No check recorded'};
+    pair(streams,'GitHub timer',github?date(github)+' IST':'Awaiting timer');
+    pair(streams,'Cloudflare backup check',workerTime('cloudflare-check'));
+    pair(streams,'Cloudflare mail check',workerTime('cloudflare-mail'));
+    if(backup)pair(streams,'Last Cloudflare recovery',date(backup)+' IST');
     pair(streams,'Last scheduled sync',scheduled?date(scheduled)+' IST':'No scheduled run confirmed yet');
     if(!scheduled || Date.now()/1000-scheduled>7200)
       pair(streams,'Scheduler check','Use Sync payments if overdue. Check GitHub Actions.');
@@ -399,6 +406,70 @@ export const mount = String.raw`function mount() {
     }catch(error){text('mailNotice',error.message+' Check Brevo before trying again.');}
     finally{el('editMail').disabled=false;el('dismissMail').disabled=false;composer.oncancel=null;}
   };
+  function renderInsights(data){
+    const {today,daily,usage,versions,sources,releases,issues,ideas}=data;
+    const panel=(id,title)=>{const box=el(id);box.replaceChildren(node('h2',title));return box};
+    const downloads=panel('downloads','Windows downloads'),active=panel('usage','Opt-in installations'),refs=panel('sources','Traffic & sharing'),feedback=panel('issues','Support');
+    const count=(list,day,key)=>list.find(x=>x.day===day)?.[key]??0;
+    const week=start=>daily.filter(x=>x.day<=start&&x.day>start-7).reduce((n,x)=>n+x.clicks,0);
+    const current=week(today),previous=week(today-7),latest=releases[0];
+    pair(downloads,'GitHub installer downloads',latest?.total??'Awaiting snapshot');
+    const baseline=releases.find(x=>x.day===latest?.day-7),earlier=releases.find(x=>x.day===latest?.day-14);
+    const gain=baseline?latest.total-baseline.total:-1,old=earlier&&baseline?baseline.total-earlier.total:-1;
+    pair(downloads,'Installer increase · 7 days',gain>=0?gain:'Awaiting baseline');
+    pair(downloads,'Installer growth',gain>=0&&old>0?Math.round((gain/old-1)*100)+'%':'Awaiting baseline');
+    pair(downloads,'Clicks · 7 days',current);
+    pair(downloads,'Previous 7 days',previous);
+    pair(downloads,'Click growth',previous?Math.round((current/previous-1)*100)+'%':'No baseline');
+    if(latest)downloads.append(node('small','v'+latest.version+' · checked '+date(latest.checked)+' IST'));
+    pair(active,'Active today',count(usage,today,'active'));
+    pair(active,'Active · 30 days',data.activity.active);
+    pair(active,'New opt-ins · 30 days',usage.reduce((n,x)=>n+x.installs,0));
+    for(const v of versions)pair(active,'v'+v.version+(latest?.version===v.version?' · latest':''),v.installs);
+    active.append(node('small','Each participating installation counts once, using its last reported version.'));
+    for(const s of sources)pair(refs,(s.kind==='download'?'Download click':'Share click')+' · '+s.label,s.total);
+    refs.append(node('small','Referral categories describe clicks. GitHub reports installer downloads separately.'));
+    for(const i of issues)pair(feedback,i.topic,i.open+' open · '+(i.total-i.open)+' resolved');
+    if(!issues.length)feedback.append(node('p','No messages in the inbox.'));
+    const table=node('table'),row=(cells,type)=>{const tr=node('tr');for(const c of cells)tr.append(node(type,c));table.append(tr)};
+    row(['Date','Clicks','GitHub increase','Active','New opt-ins'],'th');
+    for(let day=today;day>today-30;day--){
+      const now=releases.find(x=>x.day===day),prior=releases.find(x=>x.day===day-1);
+      row([new Date(day*86400000).toISOString().slice(0,10),count(daily,day,'clicks'),now&&prior&&now.total>=prior.total?now.total-prior.total:'—',count(usage,day,'active'),count(usage,day,'installs')],'td');
+    }
+    el('daily').replaceChildren(table);
+    text('seo',(data.verifiedTag?'Verification token configured.':'No HTML verification token configured.')+' Confirm ownership in Google and submit https://bolketype.shahji.dev/sitemap.xml');
+    el('ideas').replaceChildren();
+    for(const i of ideas){
+      const line=node('div'),status=node('select');line.className='actions';
+      status.setAttribute('aria-label','Status for '+i.title);
+      for(const s of ['Open','Planned','Shipped','Closed'])status.add(new Option(s,s,false,s===i.status));
+      status.onchange=()=>{const next=status.value;status.value=i.status;run('idea',{id:i.id,title:i.title,status:next})};
+      line.append(node('strong',i.votes+(i.votes===1?' vote · ':' votes · ')+i.title),status);el('ideas').append(line);
+    }
+  }
+  el('publishIdea').onsubmit=e=>{e.preventDefault();run('idea',{title:el('ideaTitle').value,status:'Open'})};
+  el('searchReport').onchange=async e=>{
+    const file=e.target.files[0];
+    if(!file)return;
+    try{
+      if(file.size>1000000)throw Error();
+      const rows=(await file.text()).trim().split(/\r?\n/);
+      if(!/^Date,Clicks,Impressions(,|$)/i.test(rows.shift().replaceAll('"','')))throw Error();
+      let clicks=0,impressions=0;
+      if(!rows.length)throw Error();
+      for(const row of rows){
+        const match=/^"?(\d{4}-\d{2}-\d{2})"?,"?(\d+)"?,"?(\d+)"?(?:,|$)/.exec(row);
+        if(!match)throw Error();
+        clicks+=Number(match[2]);impressions+=Number(match[3]);
+      }
+      text('organic',rows.length+(rows.length===1?' day · ':' days · ')+clicks+' organic clicks · '+impressions+' impressions · '+(impressions?(100*clicks/impressions).toFixed(1)+'% CTR':'No impressions'));
+    }catch{text('organic','Choose a daily Chart.csv export with Date, Clicks and Impressions as its first columns.')}
+  };
+  el('copyLaunch').onclick=async()=>{
+    const post=el('copyLaunch').parentElement.previousElementSibling.textContent+' https://bolketype.shahji.dev/?utm_source='+el('campaign').value;
+    try{await navigator.clipboard.writeText(post);message('Post copied.')}catch{message(post)}
+  };
   function renderInbox(data) {
     page=data.page;
     text('mailTitle',data.open+' open · '+data.total+' website messages · Email alerts '+(data.alerts?'configured':'off'));
@@ -418,6 +489,14 @@ export const mount = String.raw`function mount() {
         branded.onclick=()=>compose(m);
         actions.append(link,branded);
       }else actions.append(node('small','No reply address'));
+      if(m.history?.length){
+        const log=node('details'); log.append(node('summary','History · '+m.history[0].status));
+        for(const event of m.history)pair(log,event.status,date(event.created)+' IST');
+        entry.append(log);
+      }
+      if(!m.resolved&&m.topic==='Bug report'&&m.history?.[0]?.status!=='Investigating'){
+        const button=node('button','Investigate');button.onclick=()=>run('investigate',{id:m.id,page});actions.append(button);
+      }
       const toggle=node('button',m.resolved?'Reopen':'Resolve');
       toggle.onclick=()=>run(m.resolved?'reopen':'resolve',{id:m.id,page});
       const remove=node('button','Delete');
@@ -438,11 +517,11 @@ export const mount = String.raw`function mount() {
       .forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     el('overview').hidden = !home;
     el('activity').hidden = view !== 'Activity';
-    const mail=view==='Inbox';
+    const mail=view==='Inbox',stats=view==='Insights';el('insights').hidden=!stats;el('merchantNote').hidden=stats||mail;
     el('inbox').hidden=!mail;
-    el('health').hidden=el('sync').hidden=mail;
-    text('context',mail?'Support · Private messages':context);
-    el('ledger').hidden = view === 'Activity'||mail;
+    el('health').hidden=el('sync').hidden=mail||stats;
+    text('context',stats?'Growth · Last 30 days':mail?'Support · Private messages':context);
+    el('ledger').hidden = view === 'Activity'||mail||stats;
     el('filters').hidden = home || provider;
     el('download').hidden = provider;
     text(
@@ -484,6 +563,7 @@ export const mount = String.raw`function mount() {
     const filter = filters();
     message(action === 'sync' ? 'Checking payments and refunds…' : '');
     try {
+      if(view==='Insights'){renderInsights(await request({action:action==='idea'?'idea':'insights',...fields}));if(action==='idea')el('ideaTitle').value='';return;}
       if(view==='Inbox'){
         mail=await request({action:action==='report'?'inbox':action,...fields});
         return;
@@ -558,6 +638,21 @@ export const mount = String.raw`function mount() {
     }
   }
   let mailEnabled=false;
+  el('traceForm').onsubmit=async e=>{
+    e.preventDefault();
+    const box=el('trace');
+    text('trace','Checking…');
+    e.submitter.disabled=true;
+    try{
+      const data=await request({action:'trace',id:el('traceId').value.trim()});
+      box.replaceChildren();
+      pair(box,'Razorpay',fmt(data.amount)+' · '+data.status);
+      pair(box,'D1 · '+data.ref,data.ledger);
+      pair(box,'Email',data.eligibility);
+      for(const r of data.rows)pair(box,r.kind,date(r.created)+' IST · '+r.state);
+    }catch{text('trace','Could not verify. Check the reference and try again.');}
+    finally{e.submitter.disabled=false;}
+  };
   async function deliveryLog(action='mailActivity'){
     const toggle=el('mailSwitch'),process=el('mailDrain');
     toggle.disabled=process.disabled=true;

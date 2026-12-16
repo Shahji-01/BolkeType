@@ -265,7 +265,7 @@
   position: absolute;
   inset: 0;
   z-index: -2;
-  background: url(horizon.webp) bottom left/115% 64% no-repeat;
+  background: var(--sponsor-sky, linear-gradient(transparent,#465cd5)) bottom left/115% 64% no-repeat;
   opacity: 0.26;
   mix-blend-mode: screen;
   pointer-events: none;

@@ -1568,6 +1568,11 @@ export function Studio({
                 'Saved notes': 'Windows encryption',
                 'Saved Byte memory': data.settings.byteRemember ? 'Windows encryption' : 'Disabled',
                 'Wake microphone': data.settings.byteWake ? 'Enabled outside Studio' : 'Disabled',
+                'Usage reporting': !data.settings.usageAnalytics
+                  ? 'Off'
+                  : data.settings.localOnly
+                    ? 'Paused'
+                    : 'Daily',
                 'Automatic update checks': data.settings.autoUpdate ? 'GitHub' : 'Disabled',
               }).map(([k, v]) => (
                 <div className="studio-line" key={k}>

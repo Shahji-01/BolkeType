@@ -35,3 +35,9 @@ Local recovery saves Windows-encrypted WAV checkpoints in recording-recovery. Th
 Optional live typing writes completed phrases to supported Windows controls before recording ends. The app checks the original window, process, field and caret before appending. Cancelling does not retract text already delivered to another application. Private sessions disable live typing. The selected companion is stored locally alongside its visibility, size and position.
 
 Optional surrounding context reads up to 400 characters around a collapsed caret in supported controls during local-only dictation. The app skips detected password fields and terminals. Avoid use in sensitive documents. Explicit speech hints and imported terms are stored with normal settings. Voice notes are separate from history. Calendar exports are plain text. Pocket voice clips are encrypted when exported and stay in browser memory until cleared or the page closes.
+
+## Optional usage reporting
+
+A packaged build with explicit consent sends a random installation UUID, first-report flag and version to /api/metrics on active days. Local-only mode pauses reporting. Turning it off removes the local identifier. D1 stores a keyed hash with the IST day and version. Reporting queries cover 30 days and snapshot jobs prune older rows. Rotating the admin token changes the hashing key for device IDs and voting. Public votes use a separate hash per idea and remain with the idea. Download and share events retain only daily counts by source category for up to 365 days, subject to scheduled cleanup. Hosting providers process normal network metadata. No audio, transcripts or email addresses enter usage reports.
+
+Optional automatic release checks contact GitHub on startup and every twelve hours. Manual checks contact GitHub on request. Unsigned previews show notifications with a fixed project release link. They never download or install binaries automatically.

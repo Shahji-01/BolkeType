@@ -86,10 +86,31 @@ export async function receive(env, data, address) {
 
 export async function inbox(env, page, action, id) {
   const db = await prepare(env);
+  await db(
+    'CREATE TABLE IF NOT EXISTS issue_events(id INTEGER PRIMARY KEY,message TEXT,status TEXT,created INTEGER DEFAULT(unixepoch())) STRICT',
+  );
+  await db(
+    'DELETE FROM issue_events WHERE NOT EXISTS(SELECT 1 FROM support_messages WHERE support_messages.id=issue_events.message)',
+  );
   if (action !== 'inbox') {
     if (!uuid.test(id)) throw Error('Missing message ID');
-    if (action === 'deleteMessage') await db('DELETE FROM support_messages WHERE id=?', id);
-    else await db('UPDATE support_messages SET resolved=? WHERE id=?', action === 'resolve' ? 1 : 0, id);
+    const statement = (sql, ...args) => env.DB.prepare(sql).bind(...args);
+    const status = { resolve: 'Resolved', reopen: 'Reopened', investigate: 'Investigating' }[action];
+    await env.DB.batch(
+      action === 'deleteMessage'
+        ? [
+            statement('DELETE FROM issue_events WHERE message=?', id),
+            statement('DELETE FROM support_messages WHERE id=?', id),
+          ]
+        : [
+            statement(
+              'INSERT INTO issue_events(message,status) SELECT id,? FROM support_messages WHERE id=?',
+              status,
+              id,
+            ),
+            statement('UPDATE support_messages SET resolved=? WHERE id=?', Number(action === 'resolve'), id),
+          ],
+    );
   }
   const messages = await db(
     'SELECT id,topic,body,reply,name,created,resolved FROM support_messages ORDER BY resolved,created DESC,id LIMIT 16 OFFSET ?',
@@ -98,6 +119,15 @@ export async function inbox(env, page, action, id) {
   const [counts] = await db(
     'SELECT COUNT(*) AS total,count(CASE WHEN resolved=0 THEN 1 END) AS open FROM support_messages',
   );
+  if (messages.length) {
+    const events = await db(
+      'SELECT message,status,created FROM issue_events WHERE message IN (' +
+        messages.map(() => '?').join(',') +
+        ') ORDER BY id DESC LIMIT 300',
+      ...messages.map((m) => m.id),
+    );
+    for (const m of messages) m.history = events.filter((e) => e.message === m.id);
+  }
   const alerts = alertsEnabled(env);
   if (
     alerts &&

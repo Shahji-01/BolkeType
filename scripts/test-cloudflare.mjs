@@ -18,11 +18,15 @@ const mf = new Miniflare(
       PAYMENT_ENV: 'production',
       BOLKE_ADMIN_TOKEN: token,
       BREVO_API_KEY: 'fixture',
+      RAZORPAY_KEY_ID: 'rzp_live_fixture',
       RAZORPAY_KEY_SECRET: 'fixture',
       SUPPORT_ALERT_FROM: 'support@example.org',
       SUPPORT_ALERT_EMAIL: 'owner@gmail.com',
     },
     outboundService: async (req) => {
+      if (req.url === 'https://api.razorpay.com/v1/payments/pay_Test')
+        return Response.json({ id: 'pay_Test', amount: 100, status: 'captured', currency: 'INR' });
+      if (req.url.startsWith('https://api.github.com/')) return Response.json([]);
       if (req.url === 'https://api.brevo.com/v3/smtp/email') {
         const payload = await req.json();
         if (payload.to[0].email === 'visitor@example.org')
@@ -49,7 +53,7 @@ try {
     const url = new URL(route.request().url());
     if (![origin, pagesOrigin].includes(url.origin)) return route.abort();
     if (['/demo.js', '/support.js'].includes(url.pathname)) revisions.set(url.pathname, url.search);
-    if (['/api/feedback', '/api/admin'].includes(url.pathname)) {
+    if (['/api/feedback', '/api/metrics', '/api/admin'].includes(url.pathname)) {
       const req = route.request();
       const result = await mf.dispatchFetch(req.url(), {
         method: req.method(),
@@ -92,11 +96,27 @@ try {
   }
   await page.locator('#support-root a[href="refunds.html"]').click();
   await expect(page.locator('h1')).toHaveText('Refunds and cancellations');
-  await page.goto(origin + '/#support');
+  await page.goto(origin + '/?utm_source=producthunt#support');
+  const clickEvent = page.waitForResponse((r) => r.url() === origin + '/api/metrics');
+  await page
+    .locator('a.get-app')
+    .first()
+    .evaluate((link) => {
+      link.addEventListener('click', (e) => e.preventDefault(), { once: true });
+      link.click();
+    });
+  expect((await clickEvent).status()).toBe(200);
+  await expect(page.locator('#install-guide')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#install-guide')).toBeHidden();
   const message = page.locator('#support-root textarea');
   const send = page.getByRole('button', { name: 'Send message', exact: true });
-  await message.fill('Private question <sample>');
+  await message.click();
+  await expect(message).toBeFocused();
+  await message.pressSequentially('Private question <sample>');
+  await expect(send).toBeEnabled();
   await page.getByLabel('Your name (optional)', { exact: true }).fill('Sia Rao');
+  await expect(message).toHaveValue('Private question <sample>');
   await send.click();
   expect(attempts).toBe(0);
   await page.getByPlaceholder('you@example.com').fill('visitor@example.org');
@@ -128,6 +148,10 @@ try {
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect(page.locator('#mailTitle')).toContainText('0 open');
   await page.click('nav [data-view="Activity"]');
+  await page.fill('#traceId', 'pay_Test');
+  await page.click('#traceForm button');
+  await expect(page.locator('#trace')).toContainText('captured');
+  await expect(page.locator('#trace')).toContainText('Missing');
   await expect(page.locator('#mailMode')).toContainText('Off');
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#mailSwitch').click();
@@ -135,6 +159,31 @@ try {
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#mailSwitch').click();
   await expect(page.locator('#mailMode')).toContainText('Off');
+  await page.click('nav [data-view="Insights"]');
+  await expect(page.locator('#downloads')).toContainText('Windows downloads');
+  await expect(page.locator('#sources')).toContainText('producthunt');
+  await page.setInputFiles('#searchReport', {
+    name: 'Chart.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Date,Clicks,Impressions,CTR,Position\n2026-12-01,3,10,30%,4.5'),
+  });
+  await expect(page.locator('#organic')).toContainText('30.0%');
+  await page.fill('#ideaTitle', 'Voice bookmarks');
+  await page.click('#publishIdea button');
+  await expect(page.locator('#ideas')).toContainText('Voice bookmarks');
+  await page.click('#insights summary');
+  for (const width of [360, 820, 1280]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (process.env.CAPTURE_INSIGHTS) await page.evaluate(() => window.scrollTo(0, 0));
+    if (process.env.CAPTURE_INSIGHTS)
+      await page.screenshot({ path: '.local/insights-' + width + '.png', fullPage: true });
+  }
+  await page.goto(origin + '/#support');
+  await page.click('#roadmap summary');
+  await page.click('#roadmap button');
+  await expect(page.locator('#roadmap button')).toHaveText('Voted ✓');
+  await expect(page.locator('#roadmap button')).toBeDisabled();
   await page.goto(pagesOrigin + '/#support');
   await page.locator('#support-root').scrollIntoViewIfNeeded();
   await message.fill('Test from Pages');

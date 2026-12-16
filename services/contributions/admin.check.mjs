@@ -1,4 +1,5 @@
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
+import { build } from 'esbuild';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -66,6 +67,10 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
             ? new Response(null, { status: 503 })
             : Response.json({ messageId: 'fixture' }, { status: 201 });
         }
+        if (request.url.startsWith('https://api.github.com/'))
+          return Response.json([
+            { tag_name: 'v0.15.0', assets: [{ name: 'BolKe-Type-Setup-0.15.0.exe', download_count: 42 }] },
+          ]);
         if (request.url === issuer + '/.well-known/jwks') return Response.json({ keys: [jwk] });
         const url = new URL(request.url);
         assert.equal(url.origin, 'https://api.razorpay.com');
@@ -94,6 +99,29 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
         headers: { Origin: origin, Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...fields }),
       });
+    const metric = (body, from = origin) =>
+      mf.dispatchFetch(origin + '/api/metrics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(from ? { Origin: from } : {}) },
+        body: JSON.stringify(body),
+      });
+    const idMetric = '481996be-bcd7-46c0-b0bb-a83eb61ed807';
+    assert.equal((await metric({ kind: 'download', label: 'google' })).status, 200);
+    assert.equal((await metric({ kind: 'download', label: 'secret' })).status, 400);
+    assert.equal((await metric({ kind: 'download', label: 'x' }, 'https://example.org')).status, 403);
+    for (const label of ['0.15.0', '0.16.0'])
+      assert.equal((await metric({ kind: 'usage', label, id: idMetric, first: true }, null)).status, 200);
+    await admin('idea', { title: 'Keyboard navigation', status: 'Open' });
+    for (let i = 0; i < 2; i++)
+      assert.equal((await metric({ kind: 'vote', label: 1, id: idMetric })).status, 200);
+    const stats = await (await admin('insights')).json();
+    assert.equal(stats.versions[0].version, '0.16.0');
+    assert.equal(stats.usage[0].installs, 1);
+    assert.equal(stats.activity.active, 1);
+    assert.equal(stats.ideas[0].votes, 1);
+    assert.equal(stats.releases[0].total, 42);
+    assert.equal(stats.daily[0].clicks, 1);
+    assert.ok(!JSON.stringify(stats).includes(idMetric));
     const schedule = async (repository_id = '1495907525', task = 'sync', event_name = 'schedule') => {
       const jwt = await new SignJWT({
         repository_id,
@@ -180,7 +208,12 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal(received.messages[0].name, feedback.name);
     assert.equal(received.messages[0].reply, feedback.reply);
     assert.equal((await (await admin('resolve', { id: feedback.id })).json()).open, 0);
-    assert.equal((await (await admin('reopen', { id: feedback.id })).json()).open, 1);
+    const reopened = await (await admin('reopen', { id: feedback.id })).json();
+    assert.equal(reopened.open, 1);
+    assert.deepEqual(
+      reopened.messages[0].history.map((e) => e.status),
+      ['Reopened', 'Resolved'],
+    );
     // One accepted message plus 299 other reservations exhausts the rolling free budget.
     await db
       .prepare(
@@ -293,7 +326,7 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.ok(sent[0].body.htmlContent.includes('Hello &lt;script&gt;'));
     assert.ok(!sent[0].body.htmlContent.includes('/api/admin'));
     const activation = await (await admin('toggleMail', { enabled: true, confirmed: true })).json();
-    const recent = { ...payment('Recent', 7100), created_at: activation.started };
+    const recent = { ...payment('Recent', 100), created_at: activation.started };
     payments.splice(
       0,
       payments.length,
@@ -315,6 +348,11 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal(log.rows.filter((r) => r.state === 'missing email').length, 1);
     assert.equal(log.rows.filter((r) => r.state === 'accepted').length, 3);
     assert.equal(alerts.filter((a) => a.body.to[0].email === recent.email).length, 1);
+    const trace = await (await admin('trace', { id: recent.id })).json();
+    assert.equal(trace.amount, 100);
+    assert.equal(trace.ledger, 'Matched');
+    assert.equal(trace.rows.filter((r) => r.state === 'accepted').length, 2);
+    assert.ok(!JSON.stringify(trace).includes(recent.email));
     recent.amount_refunded = 100;
     refunds.push({
       payment_id: recent.id,
@@ -337,6 +375,71 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
     assert.equal((await report()).clock.length, 3);
     await db.prepare('UPDATE sync_clock SET completed=unixepoch()-3600').run();
     assert.equal((await schedule(undefined, 'hourly')).status, 204);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test('Cloudflare fallback reconciles a missed hour and leaves completed hours alone', async () => {
+  const bundle = await build({
+    entryPoints: ['services/contributions/fallback.mjs'],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+  });
+  let calls = 0;
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script: bundle.outputFiles[0].text,
+      compatibilityDate: '2026-01-01',
+      d1Databases: ['DB'],
+      bindings: {
+        PAYMENT_ENV: 'production',
+        RAZORPAY_KEY_ID: 'rzp_live_fixture',
+        RAZORPAY_KEY_SECRET: 'fixture',
+        BREVO_API_KEY: 'fixture',
+        SUPPORT_ALERT_FROM: 'support@example.org',
+        SUPPORT_ALERT_EMAIL: 'owner@gmail.com',
+      },
+      outboundService: async (req) => {
+        if (req.url.startsWith('https://api.github.com/')) return Response.json([]);
+        calls++;
+        const items = req.url.includes('/payments')
+          ? [{ ...payment('Recovery'), created_at: Math.floor(Date.now() / 1000) }]
+          : [];
+        return Response.json({ entity: 'collection', items, count: items.length });
+      },
+    }),
+  );
+  try {
+    const db = await mf.getD1Database('DB');
+    for (const sql of (await readFile('migrations/0001_contributions.sql', 'utf8'))
+      .split(';')
+      .filter((s) => s.trim()))
+      await db.prepare(sql).run();
+    const worker = await mf.getWorker();
+    const tick = () => worker.scheduled({ cron: '10,25,40,55 * * * *' });
+    await tick();
+    assert.equal(calls, 2);
+    assert.equal((await db.prepare('SELECT amount FROM contributions').first()).amount, 100);
+    await tick();
+    assert.equal(calls, 2);
+    await db.prepare("UPDATE sync_clock SET trigger='schedule' WHERE trigger='cloudflare'").run();
+    await tick();
+    assert.equal(calls, 2);
+    await db.prepare('UPDATE sync_clock SET completed=unixepoch()-3600').run();
+    await tick();
+    assert.equal(calls, 4);
+    await worker.scheduled({ cron: '12,27,42,57 * * * *' });
+    assert.equal(
+      await db
+        .prepare("SELECT COUNT(*) n FROM sync_clock WHERE trigger IN ('cloudflare-check','cloudflare-mail')")
+        .first('n'),
+      2,
+    );
+    assert.equal(calls, 4);
   } finally {
     await mf.dispose();
   }

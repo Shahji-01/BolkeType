@@ -18,6 +18,7 @@ import os from 'node:os';
 import { existsSync, mkdirSync } from 'node:fs';
 import { Speaker, voices } from './speaker';
 import { installedApps } from './tasks';
+import { reportUsage } from './usage';
 import { checkUpdates } from './updates';
 import { Assistant } from './assistant';
 import {
@@ -888,10 +889,12 @@ async function setup() {
         void service.call('model.unload').catch(() => log.write('idle_unload_failed'));
       }
     }, 30000).unref();
-    if (controller.settings.autoUpdate) void checkUpdates();
-    setInterval(() => {
+    const backgroundChecks = () => {
+      reportUsage(controller.settings);
       if (controller.settings.autoUpdate) void checkUpdates();
-    }, 12 * 3600000).unref();
+    };
+    backgroundChecks();
+    setInterval(backgroundChecks, 12 * 3600000).unref();
     byte.sync();
     restoreBindings();
     updateTray();
@@ -1548,7 +1551,11 @@ async function setup() {
             next.backgroundConversation !== controller.settings.backgroundConversation
           )
             endHandsFree();
+          const reportingChanged =
+            next.localOnly !== controller.settings.localOnly ||
+            next.usageAnalytics !== controller.settings.usageAnalytics;
           controller.settings = next;
+          if (reportingChanged) reportUsage(next);
           if (preheat) controller.warm();
           selection = undefined;
           if (next.studio.invisible && byte.preferences.visible)

@@ -55,6 +55,47 @@ export async function mailReport(env) {
   return { started, rows, used: usage.used };
 }
 
+export async function paymentTrace(env, id) {
+  const ref = await key(id),
+    db = binding(env.DB);
+  const p = await razorpay(env)(id);
+  if (p.id !== id || p.currency !== 'INR') throw Error('Payment unavailable');
+  const [row] = await db('SELECT amount,blocked,alias FROM contributions WHERE reference=?', ref);
+  const started = await enabledSince(db);
+  const rows = started
+    ? await db(
+        `SELECT m.kind, m.created, coalesce(m.outcome,CASE WHEN a.state='sending' AND a.attempted<unixepoch()-60 THEN 'unconfirmed' ELSE a.state END,'queued') AS state FROM contribution_mail m LEFT JOIN brevo_alerts a ON a.id=m.id WHERE m.reference=? ORDER BY m.created`,
+        ref,
+      )
+    : [];
+  return {
+    ref: ref.slice(0, 12),
+    amount: p.amount,
+    status: p.status,
+    ledger: row?.blocked
+      ? 'Blocked'
+      : !row
+        ? 'Missing'
+        : row.amount === p.amount
+          ? 'Matched'
+          : 'Check amount or expiry',
+    alias: row?.alias || null,
+    eligibility:
+      p.status !== 'captured'
+        ? 'Check payment status in Razorpay'
+        : !started
+          ? 'Automation off'
+          : p.created_at < started
+            ? 'Capture predates activation'
+            : !p.email
+              ? 'No checkout email'
+              : rows.length
+                ? 'See email events'
+                : 'No event yet. Sync payments.',
+    rows,
+  };
+}
+
 // A short-lived encrypted lookup reference lets the worker recheck the payment
 // before delivery without storing payer email, name or an unprotected provider ID.
 async function cipher(env) {

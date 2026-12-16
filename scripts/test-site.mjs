@@ -234,7 +234,13 @@ try {
   const links = await page.locator('a').evaluateAll((els) => els.map((el) => el.getAttribute('href')));
   for (const url of new Set(links)) {
     if (url.startsWith('#')) await expect(page.locator(url)).toHaveCount(1);
-    else expect((await stat('release/website/' + url)).size).toBeGreaterThan(0);
+    else if (url.startsWith('https://')) {
+      const share = new URL(url);
+      expect(['www.linkedin.com', 'twitter.com']).toContain(share.hostname);
+      expect(share.searchParams.get('url')).toMatch(
+        /^https:\/\/bolketype\.shahji\.dev\/\?utm_source=(x|linkedin)$/,
+      );
+    } else expect((await stat('release/website/' + url)).size).toBeGreaterThan(0);
   }
   for (const name of ['privacy', 'terms']) {
     await page.goto(pathToFileURL('release/website/' + name + '.html').href);

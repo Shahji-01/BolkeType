@@ -41,6 +41,7 @@ export function frame(page, installer) {
  ${Object.entries(groups)
    .map(([title, items]) => `<div><strong>${title}</strong>${links(items)}</div>`)
    .join('')}</div>
+ <div class="share-site">Share BolKe Type <a rel="noopener noreferrer" target="_blank" data-share="linkedin" href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fbolketype.shahji.dev%2F%3Futm_source%3Dlinkedin">LinkedIn ↗</a><a rel="noopener noreferrer" target="_blank" data-share="x" href="https://twitter.com/intent/tweet?url=https%3A%2F%2Fbolketype.shahji.dev%2F%3Futm_source%3Dx">X ↗</a></div>
  <div class="footline"><span>© ${new Date().getFullYear()} BolKe Type</span>${anchor('privacy.html', 'Privacy')}${anchor('terms.html', 'Terms')}${page === '404.html' ? anchor('index.html', 'Home →') : '<a href="#top">Back to top ↑</a>'}</div></footer>`;
   return { bar, footer };
 }

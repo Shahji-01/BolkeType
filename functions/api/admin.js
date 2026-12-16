@@ -2,11 +2,13 @@ import { binding } from '../../services/contributions/d1.mjs';
 import { ledger, razorpay } from '../../services/contributions/ledger.mjs';
 import { reconcile, report, providerPage } from '../../services/contributions/reconcile.mjs';
 import { dashboard } from '../../services/contributions/dashboard.mjs';
+import { insights, snapshot } from '../../services/contributions/insights.mjs';
 import { inbox } from '../../services/contributions/inbox.mjs';
 import { ownerMail } from '../../services/contributions/alerts.mjs';
 import {
   configureMail,
   mailReport,
+  paymentTrace,
   queueEvent,
   drain,
 } from '../../services/contributions/contribution-mail.mjs';
@@ -70,7 +72,11 @@ export async function onRequest({ request, env, waitUntil }) {
     }
     const page = Number.isSafeInteger(data.page) && data.page >= 0 && data.page <= 100000 ? data.page : 0;
     const db = binding(env.DB);
-    if (['inbox', 'resolve', 'reopen', 'deleteMessage'].includes(data.action)) {
+    if (['insights', 'idea'].includes(data.action)) {
+      if (data.action === 'insights') await snapshot(env).catch(() => {});
+      return json(await insights(env, data));
+    }
+    if (['inbox', 'investigate', 'resolve', 'reopen', 'deleteMessage'].includes(data.action)) {
       return json(await inbox(env, page, data.action, data.id));
     }
     if (data.action === 'toggleMail') {
@@ -80,6 +86,7 @@ export async function onRequest({ request, env, waitUntil }) {
       return json(await mailReport(env));
     }
     if (data.action === 'mailActivity') return json(await mailReport(env));
+    if (data.action === 'trace') return json(await paymentTrace(env, data.id));
     if (data.action === 'processMail') {
       await drain(env);
       return json(await mailReport(env));

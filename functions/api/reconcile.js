@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { reconcile, scheduler } from '../../services/contributions/reconcile.mjs';
 import { binding } from '../../services/contributions/d1.mjs';
 import { notify } from '../../services/contributions/alerts.mjs';
+import { snapshot } from '../../services/contributions/insights.mjs';
 import { drain } from '../../services/contributions/contribution-mail.mjs';
 
 const issuer = 'https://token.actions.githubusercontent.com';
@@ -54,10 +55,13 @@ export async function onRequest({ request, env, waitUntil }) {
       trigger === 'schedule' &&
       clock.some(
         (r) =>
-          r.trigger === 'schedule' && Math.floor(r.completed / 3600) === Math.floor(Date.now() / 3600000),
+          ['schedule', 'cloudflare'].includes(r.trigger) &&
+          Math.floor(r.completed / 3600) === Math.floor(Date.now() / 3600000),
       )
-    )
+    ) {
+      waitUntil(snapshot(env).catch(() => {}));
       return response(208);
+    }
     waitUntil(notify(env));
     const { more } = await reconcile(env);
     if (!more)

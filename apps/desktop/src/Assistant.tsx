@@ -260,9 +260,27 @@ export function AssistantSettings({ s, change }: { s: Settings; change: (s: Sett
             checked={s.autoUpdate}
             onChange={(e) => change({ ...s, autoUpdate: e.target.checked })}
           />{' '}
-          Check GitHub and download updates automatically
+          Check GitHub for updates and release notes
         </label>
-        <small>Uses the internet at startup and every 12 hours. Downloaded updates install on quit.</small>
+        <small>
+          Checks at startup and every 12 hours. Preview builds only notify you. Signed builds download updates
+          and install on quit.
+        </small>
+        <label>
+          <input
+            type="checkbox"
+            style={{ width: 'auto' }}
+            disabled={s.localOnly && !s.usageAnalytics}
+            checked={s.usageAnalytics}
+            onChange={(e) => change({ ...s, usageAnalytics: e.target.checked })}
+          />{' '}
+          Share optional usage statistics
+        </label>
+        <small>
+          {s.localOnly ? 'Paused in local-only mode. ' : ''}Sends a random installation ID and version once
+          per active day. Hashed records expire after 30 days. Excludes audio and text. Turn off to reset the
+          ID.
+        </small>
         <button
           type="button"
           className="button"

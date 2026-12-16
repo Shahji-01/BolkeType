@@ -3,9 +3,6 @@
   "version": "0.15.0",
   "private": true,
   "type": "module",
-  "overrides": {
-    "tar": "^8.0.2"
-  },
   "description": "Privacy-first Windows voice dictation",
   "author": "BolKe Type",
   "license": "UNLICENSED",
@@ -37,6 +34,7 @@
     "dist:cpu": "npm run build && electron-builder --config electron-builder.cpu.mjs --win nsis --publish never && node scripts/cpu-checksum.mjs"
   },
   "overrides": {
+    "tar": "^8.0.2",
     "electron-updater": {
       "semver": "7.8.6"
     }
