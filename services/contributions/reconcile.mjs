@@ -6,6 +6,12 @@ import { enabledSince, jobs, enqueueSQL } from './contribution-mail.mjs';
 // One page per stream per invocation leaves room under Workers Free limits.
 const pageSize = 10;
 const day = 86400;
+export async function scheduler(db) {
+  await db(`CREATE TABLE IF NOT EXISTS sync_clock (
+    trigger TEXT PRIMARY KEY, completed INTEGER NOT NULL
+  ) STRICT`);
+  return db('SELECT trigger,completed FROM sync_clock');
+}
 const setup = `CREATE TABLE IF NOT EXISTS contribution_sync (
  source TEXT PRIMARY KEY, start_at INTEGER, end_at INTEGER, offset_n INTEGER NOT NULL DEFAULT 0,
  completed INTEGER, revision INTEGER NOT NULL DEFAULT 0
@@ -158,7 +164,20 @@ export async function report(env, page = 0, filters = {}) {
     ...params,
     page * 20,
   );
-  return { summary, rows, page, matched, next: (page + 1) * 20 < matched, sync, trend, mix, today, days };
+  const clock = await scheduler(db);
+  return {
+    summary,
+    rows,
+    page,
+    matched,
+    next: (page + 1) * 20 < matched,
+    sync,
+    trend,
+    mix,
+    today,
+    days,
+    clock,
+  };
 }
 
 // On-demand provider view. Never persist the original IDs or payer contact fields.

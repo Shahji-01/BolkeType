@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { reconcile } from '../../services/contributions/reconcile.mjs';
+import { reconcile, scheduler } from '../../services/contributions/reconcile.mjs';
+import { binding } from '../../services/contributions/d1.mjs';
 import { notify } from '../../services/contributions/alerts.mjs';
 import { drain } from '../../services/contributions/contribution-mail.mjs';
 
@@ -19,6 +20,7 @@ export async function onRequest({ request, env, waitUntil }) {
   )
     return response(404);
   const auth = request.headers.get('Authorization') || '';
+  let trigger;
   if (!auth.startsWith('Bearer ')) return response(401);
   try {
     const { payload } = await jwtVerify(auth.slice(7), keys, {
@@ -36,15 +38,30 @@ export async function onRequest({ request, env, waitUntil }) {
       !['schedule', 'workflow_dispatch', 'push'].includes(payload.event_name)
     )
       return response(403);
+    trigger = payload.event_name;
   } catch {
     return response(401);
   }
   try {
-    if (request.headers.get('X-Bolke-Task') === 'mail') {
+    const task = request.headers.get('X-Bolke-Task');
+    if (task === 'mail') {
       return response((await drain(env)) ? 202 : 204);
     }
+    const db = binding(env.DB);
+    const clock = await scheduler(db);
+    if (
+      task === 'hourly' &&
+      trigger === 'schedule' &&
+      clock.some(
+        (r) =>
+          r.trigger === 'schedule' && Math.floor(r.completed / 3600) === Math.floor(Date.now() / 3600000),
+      )
+    )
+      return response(208);
     waitUntil(notify(env));
     const { more } = await reconcile(env);
+    if (!more)
+      await db('INSERT OR REPLACE INTO sync_clock(trigger,completed) VALUES(?,unixepoch())', trigger);
     return response(more ? 202 : 204);
   } catch {
     return response(503);

@@ -1,7 +1,8 @@
 name: Reconcile contributions
 on:
   schedule:
-    - cron: '17 * * * *'
+    # Retry missed starts. Pages skips a completed UTC hour, including delayed runs.
+    - cron: '6,21,36,51 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -49,8 +50,9 @@ jobs:
             const {value}=await token.json();
             if(!value)fail('Missing workflow identity');
             stage='Calling reconciliation';
-            const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value},redirect:'manual',signal:AbortSignal.timeout(30000)});
-            if(result.status===204){
+            const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value,'X-Bolke-Task':'hourly'},redirect:'manual',signal:AbortSignal.timeout(30000)});
+            if(result.status===208)console.log('This UTC hour already completed. Checking pending mail only.');
+            if(result.status===204||result.status===208){
               // A separate invocation keeps mail within the free D1 per-request budget.
               stage='Processing contribution emails';
               for(let n=0;n<6;n++){

@@ -94,13 +94,13 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
         headers: { Origin: origin, Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...fields }),
       });
-    const schedule = async (repository_id = '1495907525', task = 'sync') => {
+    const schedule = async (repository_id = '1495907525', task = 'sync', event_name = 'schedule') => {
       const jwt = await new SignJWT({
         repository_id,
         repository: 'Shahji-01/BolkeType',
         ref: 'refs/heads/main',
         workflow_ref: 'Shahji-01/BolkeType/.github/workflows/reconcile.yml@refs/heads/main',
-        event_name: 'schedule',
+        event_name,
       })
         .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
         .setIssuedAt()
@@ -329,6 +329,14 @@ test('Private dashboard and scheduled recovery share D1 and honor revocation', a
       assert.equal((await process()).status, 204);
     }
     assert.equal(alerts.filter((a) => a.body.subject.includes('refund was processed')).length, 1);
+    await db.prepare('DELETE FROM sync_clock').run();
+    assert.equal((await schedule(undefined, 'hourly', 'push')).status, 204);
+    assert.equal((await schedule(undefined, 'hourly')).status, 204);
+    assert.equal((await schedule(undefined, 'hourly')).status, 208);
+    assert.equal((await schedule(undefined, 'hourly', 'workflow_dispatch')).status, 204);
+    assert.equal((await report()).clock.length, 3);
+    await db.prepare('UPDATE sync_clock SET completed=unixepoch()-3600').run();
+    assert.equal((await schedule(undefined, 'hourly')).status, 204);
   } finally {
     await mf.dispose();
   }

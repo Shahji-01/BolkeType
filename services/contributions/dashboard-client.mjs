@@ -179,6 +179,10 @@ export const mount = String.raw`function mount() {
     streams.replaceChildren();
     const last = data.sync.length === 2 ? Math.min(...data.sync.map((s) => s.completed || 0)) : 0;
     const fresh = last && Date.now() / 1000 - last < 7200;
+    const scheduled=data.clock?.find(r=>r.trigger==='schedule')?.completed;
+    pair(streams,'Last scheduled sync',scheduled?date(scheduled)+' IST':'No scheduled run confirmed yet');
+    if(!scheduled || Date.now()/1000-scheduled>7200)
+      pair(streams,'Scheduler check','Use Sync payments if overdue. Check GitHub Actions.');
     const pending = data.sync.some((s) => s.end_at);
     el('last').className = fresh && !pending ? 'fresh' : '';
     text(
@@ -523,14 +527,23 @@ export const mount = String.raw`function mount() {
           message('Syncing batch ' + (i + 2) + '…');
         }
         if (result.more) notice = 'Progress saved. Click Sync payments to continue.';
+        else if(action==='sync'){
+          try{await request({action:'processMail'});}
+          catch{notice='Payments checked. Check pending email in Activity.';}
+        }
         if (drawer.open) drawer.close();
       }
       if (isProvider()) provider = await request({ action: 'provider', page: fields.page || 0, until });
+      const justSignedIn=el('app').hidden;
       el('app').hidden = false;
       el('login').hidden = true;
       el('token').value = '';
       if (provider) until = provider.until;
       message(notice);
+      // A signed-in owner can catch up even if GitHub drops a scheduled trigger.
+      if(justSignedIn && result?.sync?.some(s=>s.completed && Date.now()/1000-s.completed>3600)){
+        setTimeout(()=>{if(!busy && token && view==='Overview')run('sync');},0);
+      }
     } catch (error) {
       if (el('app').hidden) token = '';
       message(error.message || 'Connection interrupted. Refresh and retry.', true);
