@@ -80,6 +80,8 @@ export async function onRequest({ request, env }) {
         currency: 'INR',
         amount,
         accept_partial: false,
+        callback_url: 'https://bolketype.shahji.dev/api/thanks',
+        callback_method: 'get',
         description: 'BolKe Type contribution',
         expire_by: Math.floor(Date.now() / 1000) + 3600,
         notify: { sms: false, email: false },

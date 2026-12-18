@@ -28,6 +28,8 @@ const mf = new Miniflare(
       if (req.url === 'https://api.razorpay.com/v1/payment_links') {
         const input = await req.json();
         expect(input.accept_partial).toBe(false);
+        expect(input.callback_url).toBe('https://bolketype.shahji.dev/api/thanks');
+        expect(input.callback_method).toBe('get');
         expect(input.currency).toBe('INR');
         expect(input.amount).toBeGreaterThanOrEqual(100);
         expect(input.amount).toBeLessThanOrEqual(10000000);

@@ -1,0 +1,30 @@
+@font-face{font-family:Inter;src:url(inter.woff2)}
+@font-face{font-family:Instrument;src:url(serif.woff2);font-style:italic}
+*{box-sizing:border-box}
+body{--glow:#6245dd;--star:#ffd299;margin:0;min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;text-align:center;color:white;font:16px Inter,sans-serif;background:radial-gradient(ellipse 53% 60% at 50% 42%,color-mix(in srgb,var(--glow) 48%,transparent),transparent),linear-gradient(#0d091d,#111239 64%,#122375)}
+.pizza{--glow:#c14865;--star:#ffca74}
+.development{--glow:#244cff;--star:#85f6ea}
+.sponsor{--glow:#9753d8;--star:#ffe2a4}
+.custom{--glow:#137c9d;--star:#87ffe4}
+body:before{content:"";position:absolute;inset:0;background:url(ribbon.webp) center 38%/120% 53% no-repeat;opacity:.36;pointer-events:none;mask-image:linear-gradient(90deg,black,transparent 43% 57%,black)}
+header,main,footer{position:relative;padding:28px 20px}
+a{color:inherit;text-underline-offset:4px}
+header a,.home{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-size:19px;font-weight:700;letter-spacing:-.04em}
+main{align-self:center;padding-block:15px 35px}
+.stage{position:relative;width:245px;margin:auto}
+.byte{position:relative;width:clamp(120px,22vh,210px);display:block;margin:auto;filter:drop-shadow(0 15px 20px #08072c88);animation:bounce 3.8s ease-in-out infinite}
+.stage i{position:absolute;color:var(--star);font:28px serif;left:1%;top:25%;animation:shine 2s ease-in-out infinite alternate}
+.stage i:nth-child(2){left:87%;top:6%;font-size:35px;animation-delay:-1s}
+.stage i:nth-child(3){left:92%;top:70%;font-size:17px}
+.label{text-transform:uppercase;font-size:12px;font-weight:650;letter-spacing:.18em;color:var(--star);margin:24px 0 10px}
+h1{font:italic 400 clamp(44px,10vw,106px)/1.05 Instrument,serif;letter-spacing:-.035em;margin:0}
+.note{max-width:480px;margin:18px auto 30px;color:#e0e3ff;font-size:clamp(16px,2vw,19px);line-height:1.55;text-wrap:balance}
+.home{background:white;color:#121639;padding:16px 24px;border-radius:50px;font-size:16px;letter-spacing:-.025em;box-shadow:0 8px 32px #11124360}
+.home span{transition:transform .2s}
+.home:hover span{transform:translateX(4px)}
+footer{color:#c6cdf5;font-size:13px;line-height:1.85}
+@keyframes bounce{50%{transform:translateY(-9px) rotate(4deg)}}
+@keyframes shine{to{opacity:.45;transform:scale(.7)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.byte img{width:100%;display:block}.byte svg{position:absolute;inset:0;width:100%;transform:rotate(-5deg);filter:drop-shadow(0 0 3px #00ffc3)}

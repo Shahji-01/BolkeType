@@ -1,5 +1,6 @@
 import { publicSupport, cloudflareSupport } from './public-support.mjs';
 import { writePages } from './site-pages.mjs';
+import { writeThanks } from './site-thanks.mjs';
 import { libraryFiles } from './website-library.mjs';
 import { stat } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -45,6 +46,7 @@ const html = await readFile('apps/website/index.html', 'utf8');
 if (!html.includes(filename)) throw Error('Refresh version and download links in apps/website/index.html');
 await stageDirectory(cloudflare ? 'cloudflare' : hosted ? 'vercel' : 'website', async (out) => {
   const files = {
+    'thanks.css': 'apps/website/thanks.css',
     'frame.css': 'apps/website/frame.css',
     'navigation.js': 'apps/website/navigation.js',
     'library.css': 'apps/website/library.css',
@@ -73,6 +75,7 @@ await stageDirectory(cloudflare ? 'cloudflare' : hosted ? 'vercel' : 'website', 
   ])
     files[asset] = 'apps/website/media/' + asset;
   await Promise.all(Object.entries(files).map(([name, source]) => copyFile(source, out + '/' + name)));
+  await writeThanks(out);
   await build({
     entryPoints: ['apps/website/demo.ts', 'apps/website/support.ts'],
     jsx: 'automatic',
