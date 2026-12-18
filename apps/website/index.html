@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="support.css" />
     <script src="demo.js" defer></script>
   </head>
-  <body id="top">
+  <body id="top" data-clarity-mask="true">
     <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
       <symbol id="win" viewBox="0 0 20 20">
         <path
@@ -96,7 +96,7 @@
             >▶ &nbsp; Watch the film <span>1:12</span></a
           ><small>Windows x64 &nbsp; · &nbsp; Unsigned preview &nbsp; · &nbsp; No account required</small>
         </section>
-        <section id="demo" aria-label="Interactive dictation sample">
+        <section id="demo" data-clarity-mask="true" aria-label="Interactive dictation sample">
           <div class="glass">
             <div class="sample">
               <div class="sample-head">
@@ -591,7 +591,7 @@
           </details>
         </div>
       </section>
-      <section id="support" class="wrap" aria-label="Support and feedback">
+      <section id="support" data-clarity-mask="true" class="wrap" aria-label="Support and feedback">
         <h2>Good software needs <em>good people.</em></h2>
         <div id="support-root"></div>
         <details id="roadmap" hidden><summary>What should Byte learn next? <span>Vote on features</span></summary><div aria-live="polite"></div></details>
@@ -708,7 +708,7 @@
         <span>Recorded demo · Synthetic speech</span><a href="next-monday.mp4" download>Download MP4</a>
       </div>
     </dialog>
-    <dialog id="playground" aria-labelledby="voice-title">
+    <dialog id="playground" data-clarity-mask="true" aria-labelledby="voice-title">
       <div class="modal-head">
         <h2 id="voice-title">Try dictation</h2>
         <button aria-label="Close playground">×</button>
@@ -754,6 +754,13 @@
       <a href="download.html">Verify or retry download</a>
       <a href="getting-started.html">First dictation guide →</a>
     </dialog>
+    <aside id="analytics-choice" aria-label="Optional website analytics" hidden>
+      <strong>Help improve this page?</strong>
+      <p>Allow Microsoft Clarity to use cookies and record clicks, scrolling and masked page activity for heatmaps and session replays. <a href="privacy.html">Privacy details</a></p>
+      <p id="analytics-active" hidden>Turning this off reloads the page. Save any drafts first.</p>
+      <div><button type="button" id="analytics-no">Decline</button><button type="button" id="analytics-yes">Allow</button></div>
+    </aside>
+    <button type="button" id="analytics-settings" hidden>Analytics preferences</button>
     <!-- sitefoot -->
   </body>
 </html>

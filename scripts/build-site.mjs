@@ -100,7 +100,19 @@ await stageDirectory(cloudflare ? 'cloudflare' : hosted ? 'vercel' : 'website', 
       .update(await readFile(out + '/support.js'))
       .digest('hex')
       .slice(0, 16);
-    const hostedHtml = html.replace('src="demo.js"', 'src="demo.js?v=' + revision + '"');
+    let hostedHtml = html.replace('src="demo.js"', 'src="demo.js?v=' + revision + '"');
+    const project = cloudflare && process.env.SITE_CLARITY_ID?.trim();
+    if (project) {
+      if (!/^[a-z0-9]{5,32}$/.test(project)) throw Error('Expected a public Clarity project ID');
+      const loader = await readFile('apps/website/landing-consent.js');
+      const filename =
+        'landing-consent-' + createHash('sha256').update(loader).digest('hex').slice(0, 16) + '.js';
+      await writeFile(out + '/' + filename, loader);
+      hostedHtml = hostedHtml.replace(
+        '</head>',
+        '<script defer data-project="' + project + '" src="' + filename + '"></script></head>',
+      );
+    }
     await writePages(out, hostedHtml, version, filename, release?.digest, release?.bytes, release?.url);
     if (cloudflare) {
       const missing = out + '/404.html';

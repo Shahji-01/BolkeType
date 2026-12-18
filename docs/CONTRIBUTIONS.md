@@ -1,6 +1,6 @@
 # BolKe Type contributions
 
-Production on bolketype.shahji.dev with SITE_SUPPORT_EMAIL set to bolketype@shahji.dev uses Shahji's five hosted pages. Leave SITE_RAZORPAY_* unset. Set SITE_PAYMENTS_CONFIRMED=false and redeploy to disable links. Deactivate the pages in Razorpay to stop payments from saved links. Local and preview builds stay off.
+Production on bolketype.shahji.dev uses four fixed pages and a server-created Razorpay payment link for custom contributions. Enter ₹1 to ₹1,00,000 in whole rupees once. The Pages Function checks the range, converts to paise, disables partial payment and checks the returned amount and destination. It needs the same production Razorpay keys as verification and Payment Links enabled for this account. Links expire after one hour. Only a verified capture counts. The old custom page remains independent of this limit. Set SITE_PAYMENTS_CONFIRMED=false and redeploy to disable new website checkouts. Deactivate any previously distributed links separately in Razorpay.
 
 Razorpay handles collection and settlement. Check the registered bank, hosting eligibility and two-step verification. Enable Payment Receipts on each live page and link the [refund policy](https://bolketype.shahji.dev/refunds.html) in page terms. Confirm the support inbox receives mail.
 

@@ -235,11 +235,7 @@ try {
   for (const url of new Set(links)) {
     if (url.startsWith('#')) await expect(page.locator(url)).toHaveCount(1);
     else if (url.startsWith('https://')) {
-      const share = new URL(url);
-      expect(['www.linkedin.com', 'twitter.com']).toContain(share.hostname);
-      expect(share.searchParams.get('url')).toMatch(
-        /^https:\/\/bolketype\.shahji\.dev\/\?utm_source=(x|linkedin)$/,
-      );
+      expect(url).toBe('https://www.instagram.com/shahji.dev/');
     } else expect((await stat('release/website/' + url)).size).toBeGreaterThan(0);
   }
   for (const name of ['privacy', 'terms']) {

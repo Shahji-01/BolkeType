@@ -119,7 +119,10 @@ export function SupportPanel({
   const [sending, setSending] = useState(false);
   const delivery = useRef<{ id: string; content: string } | null>(null);
   const trap = useRef<HTMLInputElement>(null);
-  const n = pick < 0 ? amount(custom) : gifts[pick][2];
+  const customCheckout =
+    direct && !!destination.sponsorApi && !!destination.razorpay && !destination.checkoutMode && pick < 0;
+  const [opening, setOpening] = useState(false);
+  const n = pick < 0 ? (customCheckout && amount(custom) > 100000 ? 0 : amount(custom)) : gifts[pick][2];
   const target = paymentTarget(n);
   const mode = destination.checkoutMode;
   const [attempt, track] = useState<{ token: string; amount: number }>();
@@ -179,9 +182,34 @@ export function SupportPanel({
     fail('');
   }
   async function support() {
-    if (!target) return;
+    if (!target || opening) return;
     fail('');
     try {
+      if (customCheckout) {
+        setOpening(true);
+        try {
+          const res = await fetch('/api/custom-payment', {
+            method: 'POST',
+            redirect: 'error',
+            credentials: 'omit',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rupees: custom }),
+            signal: AbortSignal.timeout(12000),
+          });
+          if (res.status === 429) {
+            fail('Too many checkout attempts. Please try again later.');
+            return;
+          }
+          if (!res.ok) throw Error();
+          const { url } = await res.json();
+          if (typeof url !== 'string' || !/^https:\/\/rzp\.io\/(?:i|l|rpl|rzp)\/[a-zA-Z0-9_-]+$/.test(url))
+            throw Error();
+          window.location.assign(url);
+        } finally {
+          setOpening(false);
+        }
+        return;
+      }
       if (mode) {
         const token = crypto.randomUUID();
         const url = paymentTarget(n, destination, token)!.url;
@@ -203,6 +231,14 @@ export function SupportPanel({
     const draft = { topic, message };
     if (direct) {
       if (sending || !message.trim()) return;
+      if (
+        !/^(?!.*\.\.)[a-zA-Z0-9_%+-][a-zA-Z0-9._%+-]{0,63}(?<!\.)@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/.test(
+          reply.trim(),
+        )
+      ) {
+        tell('Enter a valid reply email, including the domain ending.');
+        return;
+      }
       setSending(true);
       tell('');
       try {
@@ -287,7 +323,13 @@ export function SupportPanel({
         <p>BolKe Type is free. If Byte saved you some typing, you can chip in toward development.</p>
         <div role="group" aria-label="Choose a contribution" className="gift-list">
           {gifts.map(([icon, title, price], i) => (
-            <button key={title} type="button" aria-pressed={pick === i} onClick={() => change(i)}>
+            <button
+              key={title}
+              type="button"
+              disabled={opening}
+              aria-pressed={pick === i}
+              onClick={() => change(i)}
+            >
               <span aria-hidden="true">{icon}</span>
               <span className="gift-title">
                 {title}
@@ -296,9 +338,11 @@ export function SupportPanel({
               <strong>{rupees(price)}</strong>
             </button>
           ))}
-          <button type="button" aria-pressed={pick < 0} onClick={() => change(-1)}>
+          <button type="button" disabled={opening} aria-pressed={pick < 0} onClick={() => change(-1)}>
             <span aria-hidden="true">₹</span>Custom amount
-            <strong>{amount(custom) ? rupees(amount(custom)) : 'Choose'}</strong>
+            <strong>
+              {amount(custom) && !(direct && amount(custom) > 100000) ? rupees(amount(custom)) : 'Choose'}
+            </strong>
           </button>
         </div>
         {!desktop && <GiftByte key={pick} tier={n >= sponsorMinimum ? 3 : pick < 0 ? 4 : pick} />}
@@ -308,6 +352,7 @@ export function SupportPanel({
             <input
               autoFocus
               inputMode="numeric"
+              disabled={opening}
               value={custom}
               placeholder="Enter amount"
               onChange={(e) => {
@@ -318,24 +363,28 @@ export function SupportPanel({
             />
           </label>
         )}
-        {pick < 0 && !n && <small>Enter a whole number from ₹1 to ₹9,99,999.</small>}
+        {pick < 0 && !n && (
+          <small>Enter a whole number from ₹1 to {customCheckout ? '₹1,00,000' : '₹9,99,999'}.</small>
+        )}
         {ready ? (
           <>
             <button
               type="button"
               className="support-action"
-              disabled={!target || !!attempt}
+              disabled={!target || !!attempt || opening}
               onClick={() => void support()}
             >
-              {mode === 'simulation'
-                ? 'Simulate checkout ↗'
-                : mode === 'test'
-                  ? 'Razorpay Test Mode ↗'
-                  : destination.razorpay
-                    ? 'Continue to Razorpay ↗'
-                    : target?.kind === 'upi'
-                      ? 'Show UPI QR'
-                      : 'Open payment page'}
+              {opening
+                ? 'Opening Razorpay…'
+                : mode === 'simulation'
+                  ? 'Simulate checkout ↗'
+                  : mode === 'test'
+                    ? 'Razorpay Test Mode ↗'
+                    : destination.razorpay
+                      ? 'Continue to Razorpay ↗'
+                      : target?.kind === 'upi'
+                        ? 'Show UPI QR'
+                        : 'Open payment page'}
               {n ? ' · ' + rupees(n) : ''}
             </button>
             {mode && (
@@ -362,12 +411,12 @@ export function SupportPanel({
             {!mode && target?.kind === 'web' && target.razorpay && (
               <div className="razorpay-info">
                 <small>
-                  {target.fixed ? 'Check the amount of ' : 'Enter '}
+                  {target.fixed || customCheckout ? 'Check the amount of ' : 'Enter '}
                   {rupees(n)} on Razorpay. Review the recipient before paying. Your name stays private unless
                   you request a sponsor listing. We may email you about your contribution at the address used
                   at checkout.
                 </small>
-                {!target.fixed && (
+                {!target.fixed && !customCheckout && (
                   <button
                     type="button"
                     onClick={async () => {

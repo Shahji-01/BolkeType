@@ -1,3 +1,13 @@
+#analytics-choice, #analytics-settings {font: 500 14px/1.5 Inter, sans-serif; letter-spacing: normal}
+#analytics-choice[hidden], #analytics-settings[hidden] {display:none}
+#analytics-choice {position:fixed;z-index:1000;bottom:16px;left:16px;width:min(390px,calc(100vw - 32px));padding:20px;border-radius:20px;border:1px solid #dce2f1;color:#171a30;background:white;box-shadow:0 12px 48px #10153929;max-height:80vh;overflow:auto;box-sizing:border-box}
+#analytics-choice strong {font-size:17px}
+#analytics-choice p {margin:8px 0 16px;color:#424965}
+#analytics-choice a {color:#2446c5;text-decoration:underline}
+#analytics-choice div {display:flex;gap:10px}
+#analytics-choice button,#analytics-settings {flex:1;padding:10px;border-radius:12px;background:#eef1ff;color:#2342b5;border:1px solid #d3dcff;cursor:pointer}
+#analytics-settings {display:block;margin:20px auto}
+#analytics-choice button:hover,#analytics-settings:hover {background:#dce5ff}
 @font-face {
   font-family: Inter;
   src: url(inter.woff2) format('woff2');

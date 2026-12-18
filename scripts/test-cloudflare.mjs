@@ -16,6 +16,7 @@ const mf = new Miniflare(
     d1Databases: ['DB'],
     bindings: {
       PAYMENT_ENV: 'production',
+      SITE_PAYMENTS_CONFIRMED: 'true',
       BOLKE_ADMIN_TOKEN: token,
       BREVO_API_KEY: 'fixture',
       RAZORPAY_KEY_ID: 'rzp_live_fixture',
@@ -24,6 +25,19 @@ const mf = new Miniflare(
       SUPPORT_ALERT_EMAIL: 'owner@gmail.com',
     },
     outboundService: async (req) => {
+      if (req.url === 'https://api.razorpay.com/v1/payment_links') {
+        const input = await req.json();
+        expect(input.accept_partial).toBe(false);
+        expect(input.currency).toBe('INR');
+        expect(input.amount).toBeGreaterThanOrEqual(100);
+        expect(input.amount).toBeLessThanOrEqual(10000000);
+        return Response.json({
+          ...input,
+          status: 'created',
+          amount: input.amount === 200 ? 201 : input.amount,
+          short_url: input.amount === 300 ? 'https://example.org/' : 'https://rzp.io/i/mock' + input.amount,
+        });
+      }
       if (req.url === 'https://api.razorpay.com/v1/payments/pay_Test')
         return Response.json({ id: 'pay_Test', amount: 100, status: 'captured', currency: 'INR' });
       if (req.url.startsWith('https://api.github.com/')) return Response.json([]);
@@ -39,6 +53,19 @@ const mf = new Miniflare(
 );
 try {
   const db = await mf.getD1Database('DB');
+  const custom = (rupees, from = origin) =>
+    mf.dispatchFetch(origin + '/api/custom-payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: from, 'CF-Connecting-IP': '192.0.2.2' },
+      body: JSON.stringify({ rupees }),
+    });
+  for (const bad of ['0', '100001', '-1', '1.2', '1e2', '01', '1 ', 1, true, null, []])
+    expect((await custom(bad)).status).toBe(400);
+  expect((await custom('1', 'https://example.org')).status).toBe(403);
+  for (const good of ['1', '100000']) expect((await custom(good)).status).toBe(201);
+  for (const badResponse of ['2', '3']) expect((await custom(badResponse)).status).toBe(502);
+  for (let n = 0; n < 6; n++) expect((await custom('1')).status).toBe(201);
+  expect((await custom('1')).status).toBe(429);
   for (const sql of (await readFile('migrations/0001_contributions.sql', 'utf8'))
     .split(';')
     .filter((t) => t.trim()))
@@ -51,9 +78,10 @@ try {
   const revisions = new Map();
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
+    if (url.href === 'https://rzp.io/i/mock55500') return route.fulfill({ body: 'Mock checkout' });
     if (![origin, pagesOrigin].includes(url.origin)) return route.abort();
     if (['/demo.js', '/support.js'].includes(url.pathname)) revisions.set(url.pathname, url.search);
-    if (['/api/feedback', '/api/metrics', '/api/admin'].includes(url.pathname)) {
+    if (['/api/feedback', '/api/metrics', '/api/admin', '/api/custom-payment'].includes(url.pathname)) {
       const req = route.request();
       const result = await mf.dispatchFetch(req.url(), {
         method: req.method(),
@@ -88,12 +116,26 @@ try {
   expect(calls).toBe(1);
   expect(revisions.get('/demo.js')).toMatch(/^\?v=[a-f0-9]{16}$/);
   expect(revisions.get('/support.js')).toBe(revisions.get('/demo.js'));
-  for (const [index, id] of ['y0dHZk3B', 'rIQraf2', 'PjEza86', 'iMXx8hu', 'dKaqphwZ'].entries()) {
+  for (const [index, id] of ['y0dHZk3B', 'rIQraf2', 'PjEza86', 'iMXx8hu'].entries()) {
     await page.locator('.gift-list button').nth(index).click();
-    if (index === 4) await page.getByPlaceholder('Enter amount').fill('555');
     await page.getByRole('button', { name: /Continue to Razorpay/ }).click();
     expect(await page.evaluate(() => window.clicked)).toBe('https://rzp.io/rzp/' + id);
   }
+  await page.locator('.gift-list button').nth(4).click();
+  const amountInput = page.getByPlaceholder('Enter amount');
+  const pay = page.getByRole('button', { name: /Continue to Razorpay/ });
+  for (const invalid of ['0', '-1', '1.5', '100001', '1e3']) {
+    await amountInput.fill(invalid);
+    await expect(pay).toBeDisabled();
+  }
+  for (const valid of ['1', '100000', '555']) {
+    await amountInput.fill(valid);
+    await expect(pay).toBeEnabled();
+  }
+  await expect(page.getByText('Copy amount')).toHaveCount(0);
+  await pay.click();
+  await page.waitForURL('https://rzp.io/i/mock55500');
+  await page.goto(origin + '/#support');
   await page.locator('#support-root a[href="refunds.html"]').click();
   await expect(page.locator('h1')).toHaveText('Refunds and cancellations');
   await page.goto(origin + '/?utm_source=producthunt#support');
@@ -192,7 +234,7 @@ try {
   await expect(page.getByText(/Message received/)).toBeVisible();
   expect(await db.prepare('SELECT count(*) AS n FROM support_messages').first('n')).toBe(2);
   console.log('Feedback through the compiled Worker, failed response, deduplicated retry and inbox passed.');
-  console.log('Lazy sponsor wall, five hosted destinations and refund policy passed.');
+  console.log('Sponsor wall, four fixed pages, server-priced custom checkout and refund policy passed.');
 } finally {
   await browser.close();
   await mf.dispose();

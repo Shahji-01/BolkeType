@@ -77,6 +77,12 @@ The launch test serves staged files through a simulated deployment, including a 
 
 ## Admin insights and launch reporting
 
+### Optional Microsoft Clarity
+
+Set the Clarity project to Strict masking and disable automatic cookies before connecting it. Set only the public project ID as SITE_CLARITY_ID in the Cloudflare Pages production build environment, then rebuild. Leave it unset to omit the loader. Do not add a site-wide tag or tag manager. The public homepage asks visitors to opt in before contacting Clarity. It masks the page body, the demo, the voice playground and support. Refuse analytics on other paths, preview hosts, credential forms, unknown query strings and browsers signaling Do Not Track or Global Privacy Control.
+
+Test with synthetic data only. Run a local Cloudflare build with a dummy SITE_CLARITY_ID and run `node scripts/test-clarity.mjs` to intercept all network traffic. After deployment, inspect a consented test replay in Clarity to verify masking. Confirm Analytics preferences → Turn off stops future recording. Remove SITE_CLARITY_ID and rebuild to disable the integration.
+
 1. Deploy the Pages build and Functions together. The Insights tab uses the existing DB binding and admin login. Tables are created on first use. The primary domain records aggregate download and share clicks unless the visitor has enabled Do Not Track or Global Privacy Control. The API accepts only predefined categories. Keep Cloudflare rate limits for /api/metrics separate from payments.
 2. In Google Search Console add the URL prefix https://bolketype.shahji.dev/ and select HTML tag verification. Set SITE_GOOGLE_VERIFICATION in the Cloudflare production build to just the content token and rebuild. Click Verify in Google and submit https://bolketype.shahji.dev/sitemap.xml. You can also verify the parent domain with DNS. The dashboard can report the configured token, while Google confirms ownership. To see search performance in Insights, export the English Performance report and select Chart.csv. This browser-only summary does not upload the file.
 3. Select Product Hunt or a social channel in Insights. Copy the draft, review the campaign link, add screenshots and publish manually. Product Hunt and social referrals appear under Traffic & sharing when someone clicks a download. Referral attribution uses the current page's campaign parameter or referring hostname. No ad pixel or cross-page tracking is used.

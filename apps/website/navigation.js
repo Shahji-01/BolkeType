@@ -46,8 +46,7 @@ if (window.location.origin === 'https://bolketype.shahji.dev') {
   document.addEventListener('click', (e) => {
     if (window.navigator.globalPrivacyControl || window.navigator.doNotTrack === '1') return;
     const a = e.target.closest('a');
-    if (a?.dataset.share) void submit({ kind: 'share', label: a.dataset.share }).catch(() => {});
-    else if (a?.hostname === 'github.com' && a.pathname.endsWith('.exe'))
+    if (a?.hostname === 'github.com' && a.pathname.endsWith('.exe'))
       void submit({ kind: 'download', label: source() }).catch(() => {});
   });
   const roadmap = document.getElementById('roadmap');
